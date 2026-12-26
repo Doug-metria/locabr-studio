@@ -374,17 +374,29 @@ async function translateBatchWithOllama(
         'Responda SOMENTE com um objeto JSON no formato exato: {"items":[{"id":"<mesmo id>","translation":"<texto em pt-BR>"}]}.',
       ].filter(Boolean).join('\n');
 
+  const approxChars = batch.reduce(
+    (sum, e) => sum + e.source.length + (isReview ? e.target.length : 0),
+    0
+  );
+  const numCtx = approxChars > 2500 ? 16384 : approxChars > 1000 ? 12288 : 8192;
+  const numPredict = approxChars > 2500 ? 8192 : approxChars > 1000 ? 6144 : 4096;
+
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(180000),
       body: JSON.stringify({
         model,
         stream: false,
         format: 'json',
         keep_alive: '30m',
-        options: { temperature: 0.2 },
+        options: {
+          temperature: 0.2,
+          num_ctx: numCtx,
+          num_predict: numPredict,
+        },
         messages: [
           { role: 'system', content: systemPrompt },
           {
@@ -403,7 +415,10 @@ async function translateBatchWithOllama(
         ],
       }),
     });
-  } catch {
+  } catch (err) {
+    if ((err as Error)?.name === 'TimeoutError') {
+      throw new Error(`Timeout (180s) aguardando resposta do Ollama (${model}).`);
+    }
     throw new Error(
       `Não foi possível conectar ao Ollama em ${baseUrl}. Abra o aplicativo Ollama no Windows e tente novamente.`
     );
@@ -583,7 +598,9 @@ export async function translateEntries(
     pendingForAi.push(...targets);
   }
 
-  // Cap local Ollama batch size to 6 lines and Gemma 4 to 10 lines (16K TPM free tier)
+  // Cap local Ollama batch size to 6 lines and Gemma 4 to 10 lines (16K TPM free tier).
+  // For Ollama, also isolate very long multi-paragraph entries (>400 chars) into their own batch
+  // so huge summaries like ST_MainSummary never truncate JSON or block adjacent short lines.
   const requestedSize = req.settings.batchSize || 15;
   const isGemmaModel = req.settings.provider === 'gemini' && /^gemma-/i.test(req.settings.geminiModel || '');
   const batchSize =
@@ -593,7 +610,32 @@ export async function translateEntries(
       ? Math.max(1, Math.min(10, requestedSize))
       : Math.max(1, Math.min(50, requestedSize));
 
-  const totalBatches = Math.ceil(pendingForAi.length / batchSize);
+  const batches: TranslationEntry[][] = [];
+  if (req.settings.provider === 'ollama') {
+    let cur: TranslationEntry[] = [];
+    for (const entry of pendingForAi) {
+      if (entry.source.length > 400 || (req.mode === 'review' && entry.target.length > 400)) {
+        if (cur.length > 0) {
+          batches.push(cur);
+          cur = [];
+        }
+        batches.push([entry]);
+      } else {
+        cur.push(entry);
+        if (cur.length >= batchSize) {
+          batches.push(cur);
+          cur = [];
+        }
+      }
+    }
+    if (cur.length > 0) batches.push(cur);
+  } else {
+    for (let i = 0; i < pendingForAi.length; i += batchSize) {
+      batches.push(pendingForAi.slice(i, i + batchSize));
+    }
+  }
+
+  const totalBatches = batches.length;
   let failedBatches = 0;
 
   for (let b = 0; b < totalBatches; b++) {
@@ -608,7 +650,7 @@ export async function translateEntries(
       return results;
     }
 
-    const batch = pendingForAi.slice(b * batchSize, (b + 1) * batchSize);
+    const batch = batches[b];
     const providerLabel =
       req.settings.provider === 'demo'
         ? 'Modo Demo'
