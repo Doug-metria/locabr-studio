@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { parseLocres } from './locres';
 import { parseMsbt } from './msbt';
 import { parseFmg } from './fmg';
+import { parseBethesdaStrings } from './bethesda';
 import type {
   DetectedFile,
   FileFormat,
@@ -68,6 +69,8 @@ const TEXT_EXTENSIONS = new Set([
   '.locres',
   '.msbt',
   '.fmg',
+  '.dlstrings',
+  '.ilstrings',
   '.srt',
   '.vtt',
   '.txt',
@@ -128,6 +131,7 @@ function classifyFormat(relPath: string, engine: SupportedEngine): FileFormat | 
   if (ext === '.locres') return 'locres';
   if (ext === '.msbt') return 'msbt';
   if (ext === '.fmg') return 'fmg';
+  if (ext === '.dlstrings' || ext === '.ilstrings') return 'bethesda';
   if (ext === '.rpy') return 'renpy';
   if (ext === '.csv') return 'csv';
   if (ext === '.tsv') return 'tsv';
@@ -185,6 +189,11 @@ function estimateStringsInFile(filePath: string, format: FileFormat): number {
     }
     if (format === 'fmg') {
       const doc = parseFmg(fs.readFileSync(filePath));
+      return doc.entries.length;
+    }
+    if (format === 'bethesda') {
+      const kind = filePath.toLowerCase().endsWith('.ilstrings') ? 'ilstrings' : 'dlstrings';
+      const doc = parseBethesdaStrings(fs.readFileSync(filePath), kind);
       return doc.entries.length;
     }
     const content = fs.readFileSync(filePath, 'utf8');

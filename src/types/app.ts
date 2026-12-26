@@ -20,6 +20,7 @@ export type FileFormat =
   | 'locres'
   | 'msbt'
   | 'fmg'
+  | 'bethesda'
   | 'srt'
   | 'txt';
 

@@ -33,6 +33,7 @@ const FORMAT_BADGES: Record<DetectedFile['format'], string> = {
   locres: 'bg-sky-500/15 text-sky-300 border-sky-400/30',
   msbt: 'bg-rose-500/15 text-rose-300 border-rose-400/30',
   fmg: 'bg-red-500/15 text-red-300 border-red-400/30',
+  bethesda: 'bg-amber-500/15 text-amber-300 border-amber-400/30',
   'rpgmaker-json': 'bg-purple-500/15 text-purple-300 border-purple-400/25',
   renpy: 'bg-pink-500/15 text-pink-300 border-pink-400/25',
   json: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/25',

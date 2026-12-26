@@ -11,6 +11,7 @@ const { validatePlaceholders } = require('../dist-electron/core/placeholders.js'
 const { parseLocres, serializeLocres } = require('../dist-electron/core/locres.js');
 const { parseMsbt, serializeMsbt } = require('../dist-electron/core/msbt.js');
 const { parseFmg, serializeFmg } = require('../dist-electron/core/fmg.js');
+const { parseBethesdaStrings, serializeBethesdaStrings } = require('../dist-electron/core/bethesda.js');
 const { parseTbl, decodeWithTbl, encodeWithTbl } = require('../dist-electron/core/tbl.js');
 const { extractRenpyArchives } = require('../dist-electron/core/renpyRpa.js');
 const { execFileSync } = require('node:child_process');
@@ -100,6 +101,20 @@ if (fmgParsed.entries.length !== 2 || fmgParsed.entries[0].text !== 'Fear the ol
   throw new Error(`FMG round-trip failed: ${JSON.stringify(fmgParsed.entries)}`);
 }
 console.log('FromSoftware .fmg round-trip: OK (2 entries)');
+
+// 0.6. Test native Bethesda .dlstrings binary round-trip (Skyrim/Fallout/Starfield)
+const bethBuf = serializeBethesdaStrings({
+  kind: 'dlstrings',
+  entries: [
+    { id: 10, text: 'War. War never changes.' },
+    { id: 11, text: 'Hey, you. You are finally awake.' },
+  ],
+});
+const bethParsed = parseBethesdaStrings(bethBuf, 'dlstrings');
+if (bethParsed.entries.length !== 2 || bethParsed.entries[0].text !== 'War. War never changes.') {
+  throw new Error(`Bethesda round-trip failed: ${JSON.stringify(bethParsed.entries)}`);
+}
+console.log('Bethesda .dlstrings round-trip: OK (2 entries)');
 
 // 1. Test native Unreal Engine .locres round-trip (parse -> translate -> serialize -> re-parse)
 const sampleLocresPath = path.resolve('sample-game/game/localization/Game.locres');

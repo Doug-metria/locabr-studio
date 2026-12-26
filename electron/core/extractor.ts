@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { parseLocres } from './locres';
 import { parseMsbt } from './msbt';
 import { parseFmg } from './fmg';
+import { parseBethesdaStrings } from './bethesda';
 import { extractPlaceholders } from './placeholders';
 import type { DetectedFile, TranslationEntry } from './types';
 
@@ -676,6 +677,30 @@ function extractFmgFile(file: DetectedFile): TranslationEntry[] {
   return entries;
 }
 
+function extractBethesdaFile(file: DetectedFile): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  const kind = file.relativePath.toLowerCase().endsWith('.ilstrings') ? 'ilstrings' : 'dlstrings';
+  const doc = parseBethesdaStrings(fs.readFileSync(file.absolutePath), kind);
+
+  doc.entries.forEach((item) => {
+    if (!isTranslatableString(item.text)) return;
+    entries.push({
+      id: makeId(file.relativePath, `beth_${item.id}`),
+      fileRelativePath: file.relativePath,
+      format: 'bethesda',
+      keyPath: `ID #${item.id}`,
+      context: `Bethesda (.${kind} — Skyrim/Fallout/Starfield)`,
+      source: item.text,
+      target: '',
+      status: 'pending',
+      placeholders: extractPlaceholders(item.text),
+      meta: { bethId: item.id, kind },
+    });
+  });
+
+  return entries;
+}
+
 export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry[] {
   const allEntries: TranslationEntry[] = [];
 
@@ -692,6 +717,10 @@ export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry
     }
     if (file.format === 'fmg') {
       allEntries.push(...extractFmgFile(file));
+      continue;
+    }
+    if (file.format === 'bethesda') {
+      allEntries.push(...extractBethesdaFile(file));
       continue;
     }
 

@@ -73,6 +73,7 @@ O projeto cresceu e virou o **LocaBR Studio** — uma ferramenta **100% open-sou
 | :--- | :--- | :---: | :---: | :---: |
 | **Unreal Engine (UE4/UE5)** | `.pak` / `.locres` | ✅ | ✅ | ✅ `LocaBR_PTBR_P.pak` |
 | **Unreal Engine 3 (PS3 / X360 / PC)** | `.int`, `.eng`, `.loc` | ✅ | ✅ | ✅ Texto INI/aspas |
+| **Bethesda (Skyrim / Fallout / Starfield)** | `.dlstrings`, `.ilstrings` | ✅ | ✅ | ✅ Binário nativo |
 | **FromSoftware (Bloodborne / Souls / Elden Ring)** | `.fmg` *(v1/v2)* | ✅ | ✅ | ✅ Binário nativo |
 | **Nintendo 3DS / Wii U / Switch** | `.msbt` *(MsgStdBn)* / `.sarc` | ✅ | ✅ | ✅ Binário nativo |
 | **RPG Maker MV / MZ** | `.json` | ✅ | ✅ | ✅ |
@@ -87,7 +88,7 @@ O projeto cresceu e virou o **LocaBR Studio** — uma ferramenta **100% open-sou
 ## 🚀 Como Começar
 
 ### Opção 1: Instalador Windows (Recomendado)
-1. Baixe o **`LocaBR Studio Setup 1.7.0.exe`** na aba [Releases](../../releases).
+1. Baixe o **`LocaBR Studio Setup 1.8.0.exe`** na aba [Releases](../../releases).
 2. Instale normalmente (já inclui atalho na Área de Trabalho).
 3. Abra o **LocaBR Studio** e clique em **Testar Jogo de Exemplo** ou **Selecionar Pasta do Jogo**.
 

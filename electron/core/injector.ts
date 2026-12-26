@@ -5,6 +5,7 @@ import { parseCsvLine } from './extractor';
 import { parseLocres, serializeLocres } from './locres';
 import { parseMsbt, serializeMsbt } from './msbt';
 import { parseFmg, serializeFmg } from './fmg';
+import { parseBethesdaStrings, serializeBethesdaStrings } from './bethesda';
 import type { BackupRecord, InjectResult, LocaBRProject, TranslationEntry } from './types';
 
 function safeResolveInside(rootDir: string, relativePath: string): string | null {
@@ -359,6 +360,30 @@ export function injectTranslations(
         });
         fs.mkdirSync(path.dirname(outPath), { recursive: true });
         fs.writeFileSync(outPath, serializeFmg(doc));
+        filesWritten++;
+        stringsApplied += appliedCount;
+        continue;
+      }
+
+      if (entries[0].format === 'bethesda') {
+        const kind = relPath.toLowerCase().endsWith('.ilstrings') ? 'ilstrings' : 'dlstrings';
+        const doc = parseBethesdaStrings(fs.readFileSync(srcPath), kind);
+        const byId = new Map<number, string>();
+        for (const e of entries) {
+          if (e.target.trim() && e.meta?.bethId !== undefined) {
+            byId.set(Number(e.meta.bethId), e.target);
+          }
+        }
+        let appliedCount = 0;
+        doc.entries.forEach((item) => {
+          const replacement = byId.get(item.id);
+          if (replacement !== undefined) {
+            item.text = replacement;
+            appliedCount++;
+          }
+        });
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, serializeBethesdaStrings(doc));
         filesWritten++;
         stringsApplied += appliedCount;
         continue;
