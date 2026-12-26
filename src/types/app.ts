@@ -198,6 +198,9 @@ export interface LocaBRBridge {
   exportCommunityPatch: (project: LocaBRProject) => Promise<{ filePath: string; count: number } | null>;
   importCommunityPatch: (project: LocaBRProject) => Promise<{ updatedProject: LocaBRProject; stats: PatchMergeResult } | null>;
   onTranslateProgress: (callback: (progress: TranslateBatchProgress) => void) => () => void;
+  onTranslateBatchResult: (
+    callback: (items: Array<{ id: string; target: string; fromTm?: boolean }>) => void
+  ) => () => void;
   injectTranslations: (
     project: LocaBRProject,
     options: { mode: 'in-place' | 'patch'; createBackup: boolean; patchDir?: string }

@@ -6,6 +6,29 @@ import type {
   TranslationEntry,
 } from './types';
 
+function safeJsonParse(raw: string): any {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const startObj = cleaned.indexOf('{');
+    const endObj = cleaned.lastIndexOf('}');
+    if (startObj >= 0 && endObj > startObj) {
+      return JSON.parse(cleaned.slice(startObj, endObj + 1));
+    }
+    const startArr = cleaned.indexOf('[');
+    const endArr = cleaned.lastIndexOf(']');
+    if (startArr >= 0 && endArr > startArr) {
+      return JSON.parse(cleaned.slice(startArr, endArr + 1));
+    }
+    throw new Error('Resposta da IA não retornou JSON válido.');
+  }
+}
+
 // Built-in dictionary for instant offline Demo Mode preview
 const DEMO_PHRASE_MAP: Array<[RegExp, string]> = [
   [/^New Game$/i, 'Novo Jogo'],
@@ -288,7 +311,7 @@ async function translateBatchWithOllama(
 
   const data = (await response.json()) as { message?: { content?: string } };
   const raw = data.message?.content || '{}';
-  const parsedObj = JSON.parse(raw) as any;
+  const parsedObj = safeJsonParse(raw) as any;
 
   const extractItemText = (obj: Record<string, any>): string | undefined => {
     const val =
@@ -396,33 +419,74 @@ async function translateBatchWithDeepL(
   return resultMap;
 }
 
+async function runSingleBatch(
+  batch: TranslationEntry[],
+  req: TranslateBatchRequest
+): Promise<Array<{ id: string; target: string }>> {
+  const out: Array<{ id: string; target: string }> = [];
+  if (req.settings.provider === 'demo') {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    for (const entry of batch) {
+      out.push({ id: entry.id, target: demoTranslateSingle(entry.source, req.glossary) });
+    }
+    return out;
+  }
+  const map =
+    req.settings.provider === 'ollama'
+      ? await translateBatchWithOllama(batch, req)
+      : req.settings.provider === 'deepl'
+      ? await translateBatchWithDeepL(batch, req)
+      : await translateBatchWithGemini(batch, req);
+  for (const entry of batch) {
+    const translated = map.get(entry.id);
+    if (translated && translated.trim()) {
+      out.push({ id: entry.id, target: translated });
+    }
+  }
+  return out;
+}
+
 export async function translateEntries(
   req: TranslateBatchRequest,
   onProgress?: (progress: TranslateBatchProgress) => void,
   translationMemory?: Record<string, string>,
-  shouldCancel?: () => boolean
+  shouldCancel?: () => boolean,
+  onBatchComplete?: (items: Array<{ id: string; target: string; fromTm?: boolean }>) => void
 ): Promise<Array<{ id: string; target: string; fromTm?: boolean }>> {
   const idSet = new Set(req.entryIds);
   const targets = req.entries.filter((e) => idSet.has(e.id));
   const results: Array<{ id: string; target: string; fromTm?: boolean }> = [];
   const pendingForAi: TranslationEntry[] = [];
 
-  // Apply Translation Memory (TM) exact matches first
+  // Apply Translation Memory (TM) exact matches first & emit immediately
   if (req.settings.useTranslationMemory && translationMemory) {
+    const tmHits: Array<{ id: string; target: string; fromTm?: boolean }> = [];
     for (const entry of targets) {
       const mem = translationMemory[entry.source.trim()];
       if (mem && mem.trim()) {
-        results.push({ id: entry.id, target: mem, fromTm: true });
+        const hit = { id: entry.id, target: mem, fromTm: true };
+        results.push(hit);
+        tmHits.push(hit);
       } else {
         pendingForAi.push(entry);
       }
+    }
+    if (tmHits.length > 0) {
+      onBatchComplete?.(tmHits);
     }
   } else {
     pendingForAi.push(...targets);
   }
 
-  const batchSize = Math.max(1, Math.min(50, req.settings.batchSize || 15));
+  // Cap local Ollama batch size to 5 lines so 7B models never truncate JSON or lose quality
+  const requestedSize = req.settings.batchSize || 15;
+  const batchSize =
+    req.settings.provider === 'ollama'
+      ? Math.max(1, Math.min(6, requestedSize))
+      : Math.max(1, Math.min(50, requestedSize));
+
   const totalBatches = Math.ceil(pendingForAi.length / batchSize);
+  let failedBatches = 0;
 
   for (let b = 0; b < totalBatches; b++) {
     if (shouldCancel?.()) {
@@ -431,10 +495,11 @@ export async function translateEntries(
         total: targets.length,
         batchIndex: b,
         totalBatches,
-        message: `Tradução pausada (${results.length} concluída(s)).`,
+        message: `Tradução pausada — ${results.length} linha(s) já salva(s)!`,
       });
       return results;
     }
+
     const batch = pendingForAi.slice(b * batchSize, (b + 1) * batchSize);
     const providerLabel =
       req.settings.provider === 'demo'
@@ -450,37 +515,50 @@ export async function translateEntries(
       total: targets.length,
       batchIndex: b + 1,
       totalBatches,
-      message: `Traduzindo lote ${b + 1}/${totalBatches} com ${providerLabel}...`,
+      message: `Traduzindo lote ${b + 1}/${totalBatches} com ${providerLabel}... (${results.length} salva(s))`,
     });
 
-    if (req.settings.provider === 'demo') {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      for (const entry of batch) {
-        results.push({
-          id: entry.id,
-          target: demoTranslateSingle(entry.source, req.glossary),
-        });
-      }
-    } else if (req.settings.provider === 'ollama') {
-      const map = await translateBatchWithOllama(batch, req);
-      for (const entry of batch) {
-        const translated = map.get(entry.id);
-        if (translated) results.push({ id: entry.id, target: translated });
-      }
-    } else if (req.settings.provider === 'deepl') {
-      const map = await translateBatchWithDeepL(batch, req);
-      for (const entry of batch) {
-        const translated = map.get(entry.id);
-        if (translated) results.push({ id: entry.id, target: translated });
-      }
-    } else {
-      const translatedMap = await translateBatchWithGemini(batch, req);
-      for (const entry of batch) {
-        const translated = translatedMap.get(entry.id);
-        if (translated) {
-          results.push({ id: entry.id, target: translated });
+    let batchOut: Array<{ id: string; target: string }> = [];
+    let succeeded = false;
+
+    // Attempt 1 + Retry 1
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        batchOut = await runSingleBatch(batch, req);
+        succeeded = true;
+        break;
+      } catch (err) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 400));
+        } else {
+          // If Ollama is completely offline, fail fast instead of looping thousands of errors
+          if (/Não foi possível conectar ao Ollama/i.test((err as Error).message)) {
+            throw err;
+          }
+          // Single-line fallback so 1 weird dialogue line NEVER stops or loses the whole batch
+          if (batch.length > 1) {
+            for (const single of batch) {
+              if (shouldCancel?.()) break;
+              try {
+                const one = await runSingleBatch([single], req);
+                batchOut.push(...one);
+              } catch {
+                // Skip only the single problematic entry
+              }
+            }
+            succeeded = batchOut.length > 0;
+          }
         }
       }
+    }
+
+    if (batchOut.length > 0) {
+      results.push(...batchOut);
+      // Emit immediately so UI & autosave persist every single completed batch LIVE!
+      onBatchComplete?.(batchOut);
+    }
+    if (!succeeded) {
+      failedBatches++;
     }
   }
 
@@ -489,7 +567,10 @@ export async function translateEntries(
     total: targets.length,
     batchIndex: totalBatches,
     totalBatches,
-    message: `Tradução concluída! ${results.length} linha(s) atualizada(s).`,
+    message:
+      failedBatches > 0
+        ? `Concluído: ${results.length} salva(s) (${failedBatches} lote(s) pulado(s) por erro da IA).`
+        : `Tradução concluída! ${results.length} linha(s) salva(s).`,
   });
 
   return results;

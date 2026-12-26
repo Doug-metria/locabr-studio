@@ -40,6 +40,16 @@ contextBridge.exposeInMainWorld('locabr', {
     ipcRenderer.on('translator:progress', handler);
     return () => ipcRenderer.removeListener('translator:progress', handler);
   },
+  onTranslateBatchResult: (
+    callback: (items: Array<{ id: string; target: string; fromTm?: boolean }>) => void
+  ) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      items: Array<{ id: string; target: string; fromTm?: boolean }>
+    ) => callback(items);
+    ipcRenderer.on('translator:batchResult', handler);
+    return () => ipcRenderer.removeListener('translator:batchResult', handler);
+  },
 
   injectTranslations: (
     project: LocaBRProject,

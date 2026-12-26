@@ -72,7 +72,31 @@ export default function App() {
     window.locabr.getRecentProjects().then((list) => setRecentProjects(list ?? []));
     window.locabr.loadAutosave().then((auto) => setHasAutosave(Boolean(auto)));
     const unsub = window.locabr.onTranslateProgress((p) => setProgress(p));
-    return () => unsub();
+    const unsubBatch = window.locabr.onTranslateBatchResult((items) => {
+      if (!items || items.length === 0) return;
+      const map = new Map(items.map((r) => [r.id, r.target]));
+      setProject((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          entries: prev.entries.map((e) => {
+            const tr = map.get(e.id);
+            if (!tr) return e;
+            return {
+              ...e,
+              target: tr,
+              status: checkPlaceholders(e.source, tr).valid ? 'translated' : 'flagged',
+              updatedAt: new Date().toISOString(),
+            };
+          }),
+        };
+      });
+    });
+    return () => {
+      unsub();
+      unsubBatch();
+    };
   }, []);
 
   // Debounced autosave so progress is never lost
@@ -279,25 +303,12 @@ export default function App() {
         settings,
       });
 
-      const map = new Map(results.map((r) => [r.id, r.target]));
-      setProject((prev) => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          updatedAt: new Date().toISOString(),
-          entries: prev.entries.map((e) => {
-            const tr = map.get(e.id);
-            if (!tr) return e;
-            return {
-              ...e,
-              target: tr,
-              status: checkPlaceholders(e.source, tr).valid ? 'translated' : 'flagged',
-              updatedAt: new Date().toISOString(),
-            };
-          }),
-        };
-      });
-      pushToast('success', `${results.length} linha(s) traduzida(s) com sucesso!`);
+      pushToast(
+        results.length > 0 ? 'success' : 'error',
+        results.length > 0
+          ? `${results.length} linha(s) traduzida(s) e salva(s)!`
+          : 'Nenhuma linha foi traduzida. Verifique se o Ollama/API está respondendo.'
+      );
     } catch (err) {
       pushToast('error', (err as Error).message);
     } finally {

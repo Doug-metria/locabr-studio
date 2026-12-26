@@ -209,22 +209,30 @@ function registerIpcHandlers() {
     // When user clicks "Traduzir esta linha" (single entry), bypass TM so switching models always re-translates fresh
     const useTm = req.settings.useTranslationMemory && req.entryIds.length > 1;
     const tm = useTm ? loadTranslationMemory(userData) : undefined;
+    const entryMap = new Map(req.entries.map((e) => [e.id, e.source]));
+
     const results = await translateEntries(
       req,
       (progress) => {
         event.sender.send('translator:progress', progress);
       },
       tm,
-      () => cancelTranslationFlag
+      () => cancelTranslationFlag,
+      (batchItems) => {
+        // Stream every finished batch LIVE to the UI so nothing is ever lost!
+        event.sender.send('translator:batchResult', batchItems);
+        // Also persist to Translation Memory immediately per batch
+        if (req.settings.useTranslationMemory && req.settings.provider !== 'demo') {
+          const pairs = batchItems
+            .filter((r) => !r.fromTm)
+            .map((r) => ({ source: entryMap.get(r.id) || '', target: r.target }))
+            .filter((p) => p.source && p.target);
+          if (pairs.length > 0) {
+            saveTranslationMemory(userData, pairs);
+          }
+        }
+      }
     );
-    // Persist newly translated pairs into Translation Memory
-    if (req.settings.useTranslationMemory && req.settings.provider !== 'demo') {
-      const entryMap = new Map(req.entries.map((e) => [e.id, e.source]));
-      const pairs = results
-        .map((r) => ({ source: entryMap.get(r.id) || '', target: r.target }))
-        .filter((p) => p.source && p.target);
-      saveTranslationMemory(userData, pairs);
-    }
     return results;
   });
 
