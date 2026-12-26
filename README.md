@@ -72,10 +72,13 @@ O projeto cresceu e virou o **LocaBR Studio** — uma ferramenta **100% open-sou
 | Engine / Formato | Extensão | Extração | Re-injeção | Mod / Patch |
 | :--- | :--- | :---: | :---: | :---: |
 | **Unreal Engine (UE4/UE5)** | `.pak` / `.locres` | ✅ | ✅ | ✅ `LocaBR_PTBR_P.pak` |
+| **Nintendo 3DS / Wii U / Switch** | `.msbt` *(MsgStdBn)* | ✅ | ✅ | ✅ Binário nativo |
 | **RPG Maker MV / MZ** | `.json` | ✅ | ✅ | ✅ |
 | **Ren'Py Visual Novel** | `.rpy` | ✅ | ✅ | ✅ |
-| **Arquivos Estruturados** | `.json`, `.csv`, `.ini`, `.po`, `.xml` | ✅ | ✅ | ✅ |
-| *Unity / Godot (nativo)* | *`.assets` / `.translation`* | 🔜 | 🔜 | 🔜 |
+| **Legendas / Cutscenes** | `.srt`, `.vtt` | ✅ | ✅ | ✅ |
+| **Java / Minecraft / Indies** | `.properties`, `.strings` | ✅ | ✅ | ✅ |
+| **Estruturados / Dumps Retrô** | `.json`, `.csv`, `.tsv`, `.ini`, `.po`, `.xml`, `.txt` | ✅ | ✅ | ✅ |
+| *ROMs compactadas (.3ds/.gba) / Unity* | *`.garc` / `.assets`* | 🔜 | 🔜 | 🔜 |
 
 ---
 

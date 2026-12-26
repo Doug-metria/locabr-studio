@@ -9,7 +9,28 @@ const { translateEntries } = require('../dist-electron/core/translator.js');
 const { injectTranslations } = require('../dist-electron/core/injector.js');
 const { validatePlaceholders } = require('../dist-electron/core/placeholders.js');
 const { parseLocres, serializeLocres } = require('../dist-electron/core/locres.js');
+const { parseMsbt, serializeMsbt } = require('../dist-electron/core/msbt.js');
 const { buildCommunityPatch, mergeCommunityPatch } = require('../dist-electron/core/communityPatch.js');
+
+// 0. Test native Nintendo .msbt binary round-trip (3DS/Wii U/Switch)
+const msbtDoc = {
+  byteOrder: 'LE',
+  version: 3,
+  encoding: 1,
+  entries: [
+    { index: 0, label: 'NPC_001', text: 'Welcome to Pallet Town!' },
+    { index: 1, label: 'ITEM_002', text: 'Potion restored HP.' },
+  ],
+  rawSections: [
+    { magic: 'TXT2', data: Buffer.alloc(0) },
+  ],
+};
+const msbtBuf = serializeMsbt(msbtDoc);
+const msbtParsed = parseMsbt(msbtBuf);
+if (msbtParsed.entries.length !== 2 || msbtParsed.entries[0].text !== 'Welcome to Pallet Town!') {
+  throw new Error(`MSBT round-trip failed: ${JSON.stringify(msbtParsed.entries)}`);
+}
+console.log('Nintendo .msbt round-trip: OK (2 entries)');
 
 // 1. Test native Unreal Engine .locres round-trip (parse -> translate -> serialize -> re-parse)
 const sampleLocresPath = path.resolve('sample-game/game/localization/Game.locres');

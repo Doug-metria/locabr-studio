@@ -30,13 +30,19 @@ interface ScannerViewProps {
 
 const FORMAT_BADGES: Record<DetectedFile['format'], string> = {
   locres: 'bg-sky-500/15 text-sky-300 border-sky-400/30',
+  msbt: 'bg-rose-500/15 text-rose-300 border-rose-400/30',
   'rpgmaker-json': 'bg-purple-500/15 text-purple-300 border-purple-400/25',
   renpy: 'bg-pink-500/15 text-pink-300 border-pink-400/25',
   json: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/25',
   csv: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25',
+  tsv: 'bg-teal-500/15 text-teal-300 border-teal-400/25',
   ini: 'bg-amber-500/15 text-amber-300 border-amber-400/25',
+  properties: 'bg-lime-500/15 text-lime-300 border-lime-400/25',
+  strings: 'bg-violet-500/15 text-violet-300 border-violet-400/25',
   po: 'bg-indigo-500/15 text-indigo-300 border-indigo-400/25',
   xml: 'bg-orange-500/15 text-orange-300 border-orange-400/25',
+  srt: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-400/25',
+  txt: 'bg-zinc-500/15 text-zinc-300 border-zinc-400/25',
 };
 
 function formatBytes(bytes: number): string {

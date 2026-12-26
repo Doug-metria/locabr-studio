@@ -10,11 +10,17 @@ export type FileFormat =
   | 'json'
   | 'rpgmaker-json'
   | 'csv'
+  | 'tsv'
   | 'ini'
+  | 'properties'
+  | 'strings'
   | 'po'
   | 'xml'
   | 'renpy'
-  | 'locres';
+  | 'locres'
+  | 'msbt'
+  | 'srt'
+  | 'txt';
 
 export type EntryStatus = 'pending' | 'translated' | 'reviewed' | 'flagged';
 

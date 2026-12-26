@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseLocres } from './locres';
+import { parseMsbt } from './msbt';
 import type {
   DetectedFile,
   FileFormat,
@@ -49,7 +50,22 @@ const IGNORED_INI_FILES = new Set([
   'runtimeoptions.ini',
 ]);
 
-const TEXT_EXTENSIONS = new Set(['.json', '.csv', '.ini', '.po', '.xml', '.rpy', '.locres']);
+const TEXT_EXTENSIONS = new Set([
+  '.json',
+  '.csv',
+  '.tsv',
+  '.ini',
+  '.properties',
+  '.strings',
+  '.po',
+  '.xml',
+  '.rpy',
+  '.locres',
+  '.msbt',
+  '.srt',
+  '.vtt',
+  '.txt',
+]);
 const MAX_FILE_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB safety limit
 
 function detectEngine(gameFolder: string, packed: PackedArchiveSummary): {
@@ -104,11 +120,23 @@ function classifyFormat(relPath: string, engine: SupportedEngine): FileFormat | 
   const ext = path.extname(normalized);
 
   if (ext === '.locres') return 'locres';
+  if (ext === '.msbt') return 'msbt';
   if (ext === '.rpy') return 'renpy';
   if (ext === '.csv') return 'csv';
+  if (ext === '.tsv') return 'tsv';
   if (ext === '.ini') return 'ini';
+  if (ext === '.properties') return 'properties';
+  if (ext === '.strings') return 'strings';
   if (ext === '.po') return 'po';
   if (ext === '.xml') return 'xml';
+  if (ext === '.srt' || ext === '.vtt') return 'srt';
+  if (ext === '.txt') {
+    const base = path.basename(normalized);
+    if (/^(readme|license|changelog|credits|notice|authors|install|copying|manifest|todo|notes)\.txt$/i.test(base)) {
+      return null;
+    }
+    return 'txt';
+  }
   if (ext === '.json') {
     if (
       (engine === 'rpgmaker-mv' || engine === 'rpgmaker-mz') &&
@@ -144,17 +172,30 @@ function estimateStringsInFile(filePath: string, format: FileFormat): number {
       const doc = parseLocres(fs.readFileSync(filePath));
       return doc.entries.length;
     }
+    if (format === 'msbt') {
+      const doc = parseMsbt(fs.readFileSync(filePath));
+      return doc.entries.length;
+    }
     const content = fs.readFileSync(filePath, 'utf8');
     if (format === 'po') {
       return (content.match(/^msgid\s+".+"/gm) || []).length;
     }
-    if (format === 'ini') {
+    if (format === 'ini' || format === 'properties') {
       return content.split(/\r?\n/).filter((line) => {
         const t = line.trim();
         return t && !t.startsWith(';') && !t.startsWith('#') && !t.startsWith('[') && t.includes('=');
       }).length;
     }
-    if (format === 'csv') {
+    if (format === 'strings') {
+      return (content.match(/^\s*"[^"]+"\s*=\s*"[^"]*"/gm) || []).length;
+    }
+    if (format === 'srt') {
+      return (content.match(/-->/g) || []).length;
+    }
+    if (format === 'txt') {
+      return content.split(/\r?\n/).filter((l) => l.trim() && /[a-zA-ZÀ-ÿ]/.test(l)).length;
+    }
+    if (format === 'csv' || format === 'tsv') {
       return Math.max(0, content.split(/\r?\n/).filter((l) => l.trim()).length - 1);
     }
     if (format === 'renpy') {

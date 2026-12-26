@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { parseLocres } from './locres';
+import { parseMsbt } from './msbt';
 import { extractPlaceholders } from './placeholders';
 import type { DetectedFile, TranslationEntry } from './types';
 
@@ -483,6 +484,172 @@ function extractLocresFile(file: DetectedFile): TranslationEntry[] {
   return entries;
 }
 
+function extractMsbtFile(file: DetectedFile): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  const doc = parseMsbt(fs.readFileSync(file.absolutePath));
+
+  doc.entries.forEach((item) => {
+    if (!isTranslatableString(item.text)) return;
+    entries.push({
+      id: makeId(file.relativePath, `${item.index}:${item.label}`),
+      fileRelativePath: file.relativePath,
+      format: 'msbt',
+      keyPath: item.label,
+      context: 'Nintendo 3DS/Wii U/Switch (.msbt)',
+      source: item.text,
+      target: '',
+      status: 'pending',
+      placeholders: extractPlaceholders(item.text),
+      meta: { entryIndex: item.index, label: item.label },
+    });
+  });
+
+  return entries;
+}
+
+function extractTsv(file: DetectedFile, content: string): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  const lines = content.split(/\r?\n/);
+  if (lines.length < 2) return entries;
+  const headers = lines[0].split('\t').map((h) => h.trim().toLowerCase());
+  const keyCol = headers.findIndex((h) => ['key', 'id', 'code'].includes(h));
+  let srcCol = headers.findIndex((h) => ['source', 'en', 'english', 'text', 'original'].includes(h));
+  if (srcCol === -1) srcCol = headers.length >= 2 ? 1 : 0;
+  const tgtCol = headers.findIndex((h) => ['pt-br', 'pt_br', 'pt', 'translation', 'target'].includes(h));
+
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    const cols = lines[i].split('\t');
+    const source = cols[srcCol] ?? '';
+    if (!isTranslatableString(source)) continue;
+    const key = keyCol >= 0 && cols[keyCol] ? cols[keyCol] : `row_${i}`;
+    entries.push({
+      id: makeId(file.relativePath, `${i}:${key}`),
+      fileRelativePath: file.relativePath,
+      format: 'tsv',
+      keyPath: key,
+      source,
+      target: tgtCol >= 0 ? cols[tgtCol] ?? '' : '',
+      status: tgtCol >= 0 && cols[tgtCol]?.trim() ? 'translated' : 'pending',
+      lineNumber: i + 1,
+      placeholders: extractPlaceholders(source),
+      meta: { rowIndex: i, tgtCol: tgtCol >= 0 ? tgtCol : srcCol },
+    });
+  }
+  return entries;
+}
+
+function extractProperties(file: DetectedFile, content: string): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  content.split(/\r?\n/).forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) return;
+    const eq = rawLine.indexOf('=');
+    if (eq <= 0) return;
+    const key = rawLine.slice(0, eq).trim();
+    const val = rawLine.slice(eq + 1).trim();
+    if (!isTranslatableString(val)) return;
+    entries.push({
+      id: makeId(file.relativePath, key),
+      fileRelativePath: file.relativePath,
+      format: 'properties',
+      keyPath: key,
+      source: val,
+      target: '',
+      status: 'pending',
+      lineNumber: idx + 1,
+      placeholders: extractPlaceholders(val),
+      meta: { lineIndex: idx, rawKey: key },
+    });
+  });
+  return entries;
+}
+
+function extractStringsFile(file: DetectedFile, content: string): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  content.split(/\r?\n/).forEach((rawLine, idx) => {
+    const m = rawLine.match(/^\s*"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;/);
+    if (!m) return;
+    const key = m[1];
+    const val = m[2].replace(/\\"/g, '"').replace(/\\n/g, '\n');
+    if (!isTranslatableString(val)) return;
+    entries.push({
+      id: makeId(file.relativePath, key),
+      fileRelativePath: file.relativePath,
+      format: 'strings',
+      keyPath: key,
+      source: val,
+      target: '',
+      status: 'pending',
+      lineNumber: idx + 1,
+      placeholders: extractPlaceholders(val),
+      meta: { lineIndex: idx, rawKey: key },
+    });
+  });
+  return entries;
+}
+
+function extractSrt(file: DetectedFile, content: string): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  const lines = content.split(/\r?\n/);
+  let i = 0;
+  let cue = 1;
+  while (i < lines.length) {
+    if (!lines[i].includes('-->')) {
+      i++;
+      continue;
+    }
+    const timeLine = lines[i].trim();
+    const startLine = i + 1;
+    const textLines: string[] = [];
+    i++;
+    while (i < lines.length && lines[i].trim() !== '') {
+      textLines.push(lines[i]);
+      i++;
+    }
+    const endLine = i - 1;
+    const source = textLines.join('\n').trim();
+    if (isTranslatableString(source)) {
+      entries.push({
+        id: makeId(file.relativePath, `cue_${cue}`),
+        fileRelativePath: file.relativePath,
+        format: 'srt',
+        keyPath: `Legenda #${cue}`,
+        context: timeLine,
+        source,
+        target: '',
+        status: 'pending',
+        lineNumber: startLine + 1,
+        placeholders: extractPlaceholders(source),
+        meta: { startLine, endLine },
+      });
+    }
+    cue++;
+  }
+  return entries;
+}
+
+function extractPlainTxt(file: DetectedFile, content: string): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  content.split(/\r?\n/).forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!isTranslatableString(trimmed)) return;
+    entries.push({
+      id: makeId(file.relativePath, `L${idx + 1}`),
+      fileRelativePath: file.relativePath,
+      format: 'txt',
+      keyPath: `L${idx + 1}`,
+      source: trimmed,
+      target: '',
+      status: 'pending',
+      lineNumber: idx + 1,
+      placeholders: extractPlaceholders(trimmed),
+      meta: { lineIndex: idx },
+    });
+  });
+  return entries;
+}
+
 export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry[] {
   const allEntries: TranslationEntry[] = [];
 
@@ -491,6 +658,10 @@ export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry
 
     if (file.format === 'locres') {
       allEntries.push(...extractLocresFile(file));
+      continue;
+    }
+    if (file.format === 'msbt') {
+      allEntries.push(...extractMsbtFile(file));
       continue;
     }
 
@@ -506,8 +677,17 @@ export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry
       case 'csv':
         allEntries.push(...extractCsv(file, content));
         break;
+      case 'tsv':
+        allEntries.push(...extractTsv(file, content));
+        break;
       case 'ini':
         allEntries.push(...extractIni(file, content));
+        break;
+      case 'properties':
+        allEntries.push(...extractProperties(file, content));
+        break;
+      case 'strings':
+        allEntries.push(...extractStringsFile(file, content));
         break;
       case 'po':
         allEntries.push(...extractPo(file, content));
@@ -517,6 +697,12 @@ export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry
         break;
       case 'renpy':
         allEntries.push(...extractRenpy(file, content));
+        break;
+      case 'srt':
+        allEntries.push(...extractSrt(file, content));
+        break;
+      case 'txt':
+        allEntries.push(...extractPlainTxt(file, content));
         break;
     }
   }

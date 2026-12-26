@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseCsvLine } from './extractor';
 import { parseLocres, serializeLocres } from './locres';
+import { parseMsbt, serializeMsbt } from './msbt';
 import type { BackupRecord, InjectResult, LocaBRProject, TranslationEntry } from './types';
 
 function setValueByPath(obj: any, keyPath: string, value: string): boolean {
@@ -74,7 +75,23 @@ function applyEntriesToContent(
     return { content: lines.join('\n'), appliedCount };
   }
 
-  if (format === 'ini') {
+  if (format === 'tsv') {
+    const lines = content.split(/\r?\n/);
+    for (const entry of translated) {
+      const rowIdx = Number(entry.meta?.rowIndex);
+      const tgtCol = Number(entry.meta?.tgtCol);
+      if (Number.isNaN(rowIdx) || !lines[rowIdx]) continue;
+      const cols = lines[rowIdx].split('\t');
+      if (tgtCol >= 0) {
+        cols[tgtCol] = entry.target.replace(/\t/g, ' ');
+        lines[rowIdx] = cols.join('\t');
+        appliedCount++;
+      }
+    }
+    return { content: lines.join('\n'), appliedCount };
+  }
+
+  if (format === 'ini' || format === 'properties') {
     const lines = content.split(/\r?\n/);
     for (const entry of translated) {
       const lineIdx = Number(entry.meta?.lineIndex);
@@ -85,6 +102,46 @@ function applyEntriesToContent(
         lines[lineIdx] = `${rawKey}=${entry.target}`;
         appliedCount++;
       }
+    }
+    return { content: lines.join('\n'), appliedCount };
+  }
+
+  if (format === 'strings') {
+    const lines = content.split(/\r?\n/);
+    for (const entry of translated) {
+      const lineIdx = Number(entry.meta?.lineIndex);
+      const rawKey = String(entry.meta?.rawKey || '');
+      if (Number.isNaN(lineIdx) || !lines[lineIdx]) continue;
+      const escaped = entry.target.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+      lines[lineIdx] = `"${rawKey}" = "${escaped}";`;
+      appliedCount++;
+    }
+    return { content: lines.join('\n'), appliedCount };
+  }
+
+  if (format === 'srt') {
+    const lines = content.split(/\r?\n/);
+    const sorted = [...translated].sort(
+      (a, b) => Number(b.meta?.startLine ?? 0) - Number(a.meta?.startLine ?? 0)
+    );
+    for (const entry of sorted) {
+      const start = Number(entry.meta?.startLine);
+      const end = Number(entry.meta?.endLine ?? start);
+      if (Number.isNaN(start) || !lines[start]) continue;
+      const newLines = entry.target.split(/\r?\n/);
+      lines.splice(start, Math.max(1, end - start + 1), ...newLines);
+      appliedCount++;
+    }
+    return { content: lines.join('\n'), appliedCount };
+  }
+
+  if (format === 'txt') {
+    const lines = content.split(/\r?\n/);
+    for (const entry of translated) {
+      const lineIdx = Number(entry.meta?.lineIndex);
+      if (Number.isNaN(lineIdx) || !lines[lineIdx]) continue;
+      lines[lineIdx] = entry.target;
+      appliedCount++;
     }
     return { content: lines.join('\n'), appliedCount };
   }
@@ -224,6 +281,29 @@ export function injectTranslations(
         const updatedBuf = serializeLocres(doc);
         fs.mkdirSync(path.dirname(outPath), { recursive: true });
         fs.writeFileSync(outPath, updatedBuf);
+        filesWritten++;
+        stringsApplied += appliedCount;
+        continue;
+      }
+
+      if (entries[0].format === 'msbt') {
+        const doc = parseMsbt(fs.readFileSync(srcPath));
+        const byIndex = new Map<number, string>();
+        for (const e of entries) {
+          if (e.target.trim() && e.meta?.entryIndex !== undefined) {
+            byIndex.set(Number(e.meta.entryIndex), e.target);
+          }
+        }
+        let appliedCount = 0;
+        doc.entries.forEach((item) => {
+          const replacement = byIndex.get(item.index);
+          if (replacement !== undefined) {
+            item.text = replacement;
+            appliedCount++;
+          }
+        });
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, serializeMsbt(doc));
         filesWritten++;
         stringsApplied += appliedCount;
         continue;
