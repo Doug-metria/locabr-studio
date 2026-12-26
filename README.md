@@ -93,7 +93,7 @@ O projeto cresceu e virou o **LocaBR Studio** — uma ferramenta **100% open-sou
 Pré-requisitos: [Node.js](https://nodejs.org/) (v20+).
 
 ```powershell
-git clone https://github.com/SEU-USUARIO/locabr-studio.git
+git clone https://github.com/Doug-metria/locabr-studio.git
 cd locabr-studio
 npm.cmd install
 npm.cmd run build
