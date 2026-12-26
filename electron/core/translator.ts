@@ -213,61 +213,101 @@ async function translateBatchWithGemini(
         'Responda SOMENTE com um array JSON válido no formato: [{"id":"...","translation":"..."}].',
       ].filter(Boolean).join('\n');
 
-  const payload = {
-    system_instruction: {
-      parts: [{ text: systemPrompt }],
-    },
-    contents: [
-      {
-        role: 'user',
-        parts: [
+  const model = geminiModel.trim() || 'gemini-3.6-flash';
+  const isGemma = /^gemma-/i.test(model);
+  const itemsPayload = JSON.stringify(
+    protectedBatch.map(({ id, speaker, context, text, current_ptbr, required_tags }) => ({
+      id,
+      speaker,
+      context,
+      text,
+      ...(required_tags ? { required_tags } : {}),
+      ...(isReview ? { current_ptbr } : {}),
+    }))
+  );
+
+  // Gemma endpoints don't always support system_instruction/responseMimeType, so inline prompt safely
+  const payload = isGemma
+    ? {
+        contents: [
           {
-            text: JSON.stringify(
-              protectedBatch.map(({ id, speaker, context, text, current_ptbr, required_tags }) => ({
-                id,
-                speaker,
-                context,
-                text,
-                ...(required_tags ? { required_tags } : {}),
-                ...(isReview ? { current_ptbr } : {}),
-              }))
-            ),
+            role: 'user',
+            parts: [{ text: `${systemPrompt}\n\nITENS JSON:\n${itemsPayload}` }],
           },
         ],
-      },
-    ],
-    generationConfig: {
-      temperature: 0.25,
-      responseMimeType: 'application/json',
-    },
-  };
+        generationConfig: {
+          temperature: 0.25,
+        },
+      }
+    : {
+        system_instruction: {
+          parts: [{ text: systemPrompt }],
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: itemsPayload }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.25,
+          responseMimeType: 'application/json',
+        },
+      };
 
-  const model = geminiModel.trim() || 'gemini-3.6-flash';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent?key=${encodeURIComponent(geminiApiKey.trim())}`;
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(45000),
+    });
+  } catch (err) {
+    const msg = (err as Error)?.name === 'TimeoutError'
+      ? `Timeout (45s) aguardando resposta de ${model}.`
+      : `Falha de rede ao chamar ${model}: ${(err as Error).message}`;
+    throw new Error(msg);
+  }
 
   if (!response.ok) {
     const errText = await response.text();
-    throw new Error(`Erro na API Gemini (${response.status}): ${errText.slice(0, 260)}`);
+    const shortErr = errText.replace(/\s+/g, ' ').slice(0, 260);
+    if (response.status === 429) {
+      const isDaily = /PerDay|daily|RPD|limit.*day/i.test(errText);
+      const err = new Error(
+        isDaily
+          ? `Cota diária (429) esgotada no modelo "${model}". Troque para gemma-4-31b-it (14.4K/dia grátis) em Configurações.`
+          : `Limite por minuto (429) no modelo "${model}": ${shortErr}`
+      );
+      (err as any).status = 429;
+      (err as any).isDailyQuota = isDaily;
+      throw err;
+    }
+    const err = new Error(`Erro na API Gemini/Gemma (${response.status}) [${model}]: ${shortErr}`);
+    (err as any).status = response.status;
+    throw err;
   }
 
   const data = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
   const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-  const parsed = JSON.parse(rawText) as Array<{ id: string; translation: string }>;
+  const parsed = safeJsonParse(rawText) as any;
+  const parsedArr: Array<{ id: string; translation: string }> = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.items)
+    ? parsed.items
+    : [];
 
   const tokenLookup = new Map(protectedBatch.map((b) => [b.id, b.tokens]));
   const resultMap = new Map<string, string>();
 
-  for (const item of parsed) {
+  for (const item of parsedArr) {
     if (!item?.id || typeof item.translation !== 'string') continue;
     const tokens = tokenLookup.get(item.id) ?? new Map<string, string>();
     resultMap.set(item.id, unmaskPlaceholders(item.translation, tokens));
@@ -543,11 +583,14 @@ export async function translateEntries(
     pendingForAi.push(...targets);
   }
 
-  // Cap local Ollama batch size to 5 lines so 7B models never truncate JSON or lose quality
+  // Cap local Ollama batch size to 6 lines and Gemma 4 to 10 lines (16K TPM free tier)
   const requestedSize = req.settings.batchSize || 15;
+  const isGemmaModel = req.settings.provider === 'gemini' && /^gemma-/i.test(req.settings.geminiModel || '');
   const batchSize =
     req.settings.provider === 'ollama'
       ? Math.max(1, Math.min(6, requestedSize))
+      : isGemmaModel
+      ? Math.max(1, Math.min(10, requestedSize))
       : Math.max(1, Math.min(50, requestedSize));
 
   const totalBatches = Math.ceil(pendingForAi.length / batchSize);
@@ -586,33 +629,75 @@ export async function translateEntries(
     let batchOut: Array<{ id: string; target: string }> = [];
     let succeeded = false;
 
-    // Attempt 1 + Retry 1
-    for (let attempt = 0; attempt < 2; attempt++) {
+    // Attempt 1 + Retry 1 (with smart backoff on temporary 429 RPM/TPM limits)
+    let lastErrorMsg = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         batchOut = await runSingleBatch(batch, req);
         succeeded = true;
         break;
       } catch (err) {
+        const e = err as Error & { status?: number; isDailyQuota?: boolean };
+        lastErrorMsg = e.message || String(err);
+
+        // Fail fast on offline Ollama, invalid key/model (400/401/403/404), or exhausted daily quota
+        if (
+          /Não foi possível conectar ao Ollama/i.test(lastErrorMsg) ||
+          e.status === 401 ||
+          e.status === 403 ||
+          e.status === 404 ||
+          e.isDailyQuota
+        ) {
+          throw err;
+        }
+
+        if (e.status === 429 && attempt < 2) {
+          const waitSec = attempt === 0 ? 15 : 30;
+          onProgress?.({
+            done: results.length,
+            total: targets.length,
+            batchIndex: b + 1,
+            totalBatches,
+            message: `Limite por minuto (429) — aguardando ${waitSec}s para continuar lote ${b + 1}/${totalBatches}... (${results.length} salva(s))`,
+          });
+          await new Promise((r) => setTimeout(r, waitSec * 1000));
+          continue;
+        }
+
         if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 400));
-        } else {
-          // If Ollama is completely offline, fail fast instead of looping thousands of errors
-          if (/Não foi possível conectar ao Ollama/i.test((err as Error).message)) {
-            throw err;
-          }
+          onProgress?.({
+            done: results.length,
+            total: targets.length,
+            batchIndex: b + 1,
+            totalBatches,
+            message: `Erro temporário no lote ${b + 1} (${lastErrorMsg.slice(0, 80)}). Tentando novamente...`,
+          });
+          await new Promise((r) => setTimeout(r, 800));
+        } else if (attempt >= 1) {
           // Single-line fallback so 1 weird dialogue line NEVER stops or loses the whole batch
           if (batch.length > 1) {
+            onProgress?.({
+              done: results.length,
+              total: targets.length,
+              batchIndex: b + 1,
+              totalBatches,
+              message: `Fallback linha a linha no lote ${b + 1}/${totalBatches}: ${lastErrorMsg.slice(0, 70)}`,
+            });
             for (const single of batch) {
               if (shouldCancel?.()) break;
               try {
                 const one = await runSingleBatch([single], req);
                 batchOut.push(...one);
-              } catch {
-                // Skip only the single problematic entry
+              } catch (singleErr) {
+                const se = singleErr as Error & { status?: number; isDailyQuota?: boolean };
+                if (se.status === 401 || se.status === 403 || se.status === 404 || se.isDailyQuota) {
+                  throw singleErr;
+                }
               }
             }
             succeeded = batchOut.length > 0;
           }
+          break;
         }
       }
     }

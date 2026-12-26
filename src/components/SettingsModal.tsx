@@ -109,18 +109,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-300">Modelo Gemini</label>
+                  <label className="block text-xs font-medium text-slate-300">Modelo Gemini / Gemma</label>
+                  <select
+                    value={
+                      [
+                        'gemma-4-31b-it',
+                        'gemma-4-26b-a4b-it',
+                        'gemini-3.6-flash',
+                        'gemini-3.8-flash',
+                        'gemini-3.5-flash-lite',
+                        'gemini-3.1-flash-lite',
+                      ].includes(draft.geminiModel)
+                        ? draft.geminiModel
+                        : '__custom__'
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val !== '__custom__') {
+                        setDraft((d) => ({
+                          ...d,
+                          geminiModel: val,
+                          // Keep Gemma 4 batches compact so free-tier 16K TPM isn't exceeded
+                          batchSize: val.startsWith('gemma-') && d.batchSize > 10 ? 8 : d.batchSize,
+                        }));
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-[#121218] border border-white/10 text-xs text-white font-mono focus:outline-none focus:border-emerald-400/60"
+                  >
+                    <option value="gemma-4-31b-it" className="bg-[#121218] text-white">
+                      gemma-4-31b-it (Grátis • 14.4K/dia)
+                    </option>
+                    <option value="gemma-4-26b-a4b-it" className="bg-[#121218] text-white">
+                      gemma-4-26b-a4b-it (Grátis • 14.4K/dia)
+                    </option>
+                    <option value="gemini-3.6-flash" className="bg-[#121218] text-white">
+                      gemini-3.6-flash (20/dia grátis)
+                    </option>
+                    <option value="gemini-3.8-flash" className="bg-[#121218] text-white">
+                      gemini-3.8-flash (20/dia grátis)
+                    </option>
+                    <option value="gemini-3.5-flash-lite" className="bg-[#121218] text-white">
+                      gemini-3.5-flash-lite (500/dia grátis)
+                    </option>
+                    <option value="gemini-3.1-flash-lite" className="bg-[#121218] text-white">
+                      gemini-3.1-flash-lite (500/dia grátis)
+                    </option>
+                    <option value="__custom__" className="bg-[#121218] text-white">
+                      Outro modelo (digitar abaixo)
+                    </option>
+                  </select>
                   <input
-                    list="gemini-models"
+                    type="text"
                     value={draft.geminiModel}
                     onChange={(e) => setDraft((d) => ({ ...d, geminiModel: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white font-mono focus:outline-none focus:border-emerald-400/60"
+                    placeholder="ex.: gemma-4-31b-it"
+                    className="w-full px-3 py-1.5 rounded-xl bg-black/40 border border-white/10 text-[11px] text-slate-300 font-mono focus:outline-none focus:border-emerald-400/60"
                   />
-                  <datalist id="gemini-models">
-                    <option value="gemini-3.6-flash" />
-                    <option value="gemini-3.7-flash" />
-                    <option value="gemini-2.5-flash" />
-                  </datalist>
                 </div>
 
                 <div className="space-y-1.5">
@@ -135,6 +179,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }
                     className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-400/60"
                   />
+                  {draft.geminiModel.startsWith('gemma-') && (
+                    <p className="text-[10.5px] text-emerald-300/90 leading-snug">
+                      Dica: use 8–10 linhas por lote no Gemma 4 (limite grátis: 16K TPM e 14.4K req/dia).
+                    </p>
+                  )}
                 </div>
               </div>
             </>
