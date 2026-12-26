@@ -17,9 +17,15 @@ export interface RpaExtractionResult {
 }
 
 const PY_EXTRACTOR = `
-import sys, os, zlib, pickle
+import sys, os, io, zlib, pickle
 
-rpa_path, out_dir = sys.argv[1], sys.argv[2]
+class SafeUnpickler(pickle.Unpickler):
+    def find_class(self, module, name):
+        if (module, name) == ('_codecs', 'encode'):
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(f'Bloqueado por seguranca: {module}.{name}')
+
+rpa_path, out_dir = sys.argv[1], os.path.realpath(sys.argv[2])
 with open(rpa_path, 'rb') as f:
     header = f.readline().decode('utf-8', errors='ignore').strip()
     parts = header.split()
@@ -34,14 +40,16 @@ with open(rpa_path, 'rb') as f:
         sys.exit(0)
 
     f.seek(offset)
-    index = pickle.loads(zlib.decompress(f.read()), encoding='bytes')
+    raw_idx = zlib.decompress(f.read())
+    index = SafeUnpickler(io.BytesIO(raw_idx), encoding='bytes').load()
     extracted = []
     for raw_name, entries in index.items():
         name = raw_name.decode('utf-8', errors='ignore') if isinstance(raw_name, bytes) else str(raw_name)
         norm = name.replace('\\\\', '/').lstrip('/')
         if not norm.lower().endswith(('.rpy', '.rpym')):
             continue
-        if '..' in norm.split('/'):
+        dst = os.path.realpath(os.path.join(out_dir, norm))
+        if os.path.commonpath([out_dir, dst]) != out_dir:
             continue
         data = b''
         for item in entries:
@@ -52,7 +60,6 @@ with open(rpa_path, 'rb') as f:
                 prefix = prefix.encode('latin-1')
             f.seek(e_off)
             data += prefix + f.read(e_len - len(prefix))
-        dst = os.path.join(out_dir, norm)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, 'wb') as out_f:
             out_f.write(data)

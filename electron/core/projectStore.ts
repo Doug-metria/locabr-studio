@@ -28,10 +28,16 @@ export function loadSettings(userDataDir: string): AppSettings {
   }
 }
 
+function writeFileAtomic(filePath: string, content: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp`;
+  fs.writeFileSync(tmpPath, content, 'utf8');
+  fs.renameSync(tmpPath, filePath);
+}
+
 export function saveSettings(userDataDir: string, settings: AppSettings): void {
-  fs.mkdirSync(userDataDir, { recursive: true });
   const filePath = path.join(userDataDir, 'locabr-settings.json');
-  fs.writeFileSync(filePath, JSON.stringify(settings, null, 2), 'utf8');
+  writeFileAtomic(filePath, JSON.stringify(settings, null, 2));
 }
 
 export function saveProjectToFile(filePath: string, project: LocaBRProject): void {
@@ -39,8 +45,7 @@ export function saveProjectToFile(filePath: string, project: LocaBRProject): voi
     ...project,
     updatedAt: new Date().toISOString(),
   };
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(updated, null, 2), 'utf8');
+  writeFileAtomic(filePath, JSON.stringify(updated, null, 2));
 }
 
 export function loadProjectFromFile(filePath: string): LocaBRProject {

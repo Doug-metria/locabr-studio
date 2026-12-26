@@ -8,6 +8,7 @@ release/
 
 # Local game extraction / backup / temp files
 .locabr_backups/
+.locabr_originals/
 .locabr_extracted/
 locabr_mod/
 locabr_patch/

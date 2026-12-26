@@ -6,6 +6,27 @@ import { parseLocres, serializeLocres } from './locres';
 import { parseMsbt, serializeMsbt } from './msbt';
 import type { BackupRecord, InjectResult, LocaBRProject, TranslationEntry } from './types';
 
+function safeResolveInside(rootDir: string, relativePath: string): string | null {
+  if (!relativePath || path.isAbsolute(relativePath)) return null;
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(resolvedRoot, relativePath);
+  if (resolvedTarget === resolvedRoot || !resolvedTarget.startsWith(resolvedRoot + path.sep)) {
+    return null;
+  }
+  return resolvedTarget;
+}
+
+function getOrSavePristineSource(gameFolder: string, relPath: string, gameFilePath: string): string {
+  const originalsRoot = path.join(gameFolder, '.locabr_originals');
+  const pristinePath = safeResolveInside(originalsRoot, relPath);
+  if (!pristinePath) return gameFilePath;
+  if (!fs.existsSync(pristinePath) && fs.existsSync(gameFilePath)) {
+    fs.mkdirSync(path.dirname(pristinePath), { recursive: true });
+    fs.copyFileSync(gameFilePath, pristinePath);
+  }
+  return fs.existsSync(pristinePath) ? pristinePath : gameFilePath;
+}
+
 function setValueByPath(obj: any, keyPath: string, value: string): boolean {
   const tokens: (string | number)[] = [];
   const regex = /([^.[\]]+)|\[(\d+)\]/g;
@@ -229,9 +250,9 @@ export function injectTranslations(
     let backedUp = 0;
 
     for (const relPath of byFile.keys()) {
-      const src = path.join(project.gameFolder, relPath);
-      const dst = path.join(backupDir, relPath);
-      if (fs.existsSync(src)) {
+      const src = safeResolveInside(project.gameFolder, relPath);
+      const dst = safeResolveInside(backupDir, relPath);
+      if (src && dst && fs.existsSync(src)) {
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         fs.copyFileSync(src, dst);
         backedUp++;
@@ -248,14 +269,22 @@ export function injectTranslations(
   }
 
   for (const [relPath, entries] of byFile.entries()) {
-    const srcPath = path.join(project.gameFolder, relPath);
-    const outPath = path.join(targetRoot, relPath);
+    const gameSrcPath = safeResolveInside(project.gameFolder, relPath);
+    const outPath = safeResolveInside(targetRoot, relPath);
+
+    if (!gameSrcPath || !outPath) {
+      errors.push(`Caminho inseguro ignorado: ${relPath}`);
+      continue;
+    }
 
     try {
-      if (!fs.existsSync(srcPath)) {
+      if (!fs.existsSync(gameSrcPath)) {
         errors.push(`Arquivo original não encontrado: ${relPath}`);
         continue;
       }
+
+      // Always read from the pristine baseline copy so applying translations 2x/3x NEVER corrupts .srt/.po
+      const srcPath = getOrSavePristineSource(project.gameFolder, relPath, gameSrcPath);
 
       if (entries[0].format === 'locres') {
         const doc = parseLocres(fs.readFileSync(srcPath));

@@ -23,6 +23,7 @@ const IGNORED_DIRS = new Set([
   'logs',
   'log',
   '.locabr_backups',
+  '.locabr_originals',
   'locabr_patch',
   'crashreportclient',
 ]);

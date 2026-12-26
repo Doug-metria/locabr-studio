@@ -31,6 +31,30 @@ if (rpaRes.extractedFiles.length !== 1 || !fs.readFileSync(rpaRes.extractedFiles
 fs.rmSync(fakeRpaDir, { recursive: true, force: true });
 console.log("Ren'Py RPA-3.0 extraction: OK (1 script.rpy)");
 
+// -1.5. Security test: malicious pickle payload in .rpa MUST be blocked by SafeUnpickler
+const evilRpaDir = path.resolve('.verify-rpa-evil');
+fs.rmSync(evilRpaDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(evilRpaDir, 'game'), { recursive: true });
+const evilRpaPath = path.join(evilRpaDir, 'game', 'evil.rpa');
+const pwnMarker = path.join(evilRpaDir, 'PWNED.txt');
+execFileSync('python', [
+  '-c',
+  `import zlib, pickle, os
+class Evil:
+    def __reduce__(self):
+        return (open, (r'${pwnMarker}', 'w'))
+hdr_len = len(b'RPA-3.0 0000000000000000 00000000\\n')
+idx = zlib.compress(pickle.dumps(Evil()))
+hdr = f'RPA-3.0 {hdr_len:016x} 00000000\\n'.encode()
+open(r'${evilRpaPath}', 'wb').write(hdr + idx)`,
+]);
+await extractRenpyArchives(evilRpaDir);
+if (fs.existsSync(pwnMarker)) {
+  throw new Error('SECURITY FAILURE: pickle payload executed!');
+}
+fs.rmSync(evilRpaDir, { recursive: true, force: true });
+console.log("Security: malicious .rpa pickle BLOCKED OK!");
+
 // -1. Test classic ROM-hacking .tbl character table module
 const sampleTbl = parseTbl('48=H\n49=I\n4F=O\n4C=L\n41=A\n20= \nFF=[END]\n');
 const rawRom = Buffer.from([0x48, 0x49, 0xff, 0x4f, 0x4c, 0x41, 0xff]);
@@ -163,6 +187,44 @@ if (!patchedLocres.entries[0].value.includes('Iniciar Aventura')) {
 console.log('Patched .locres verified:', patchedLocres.entries.map((e) => e.value));
 
 fs.rmSync(patchDir, { recursive: true, force: true });
+
+// 6. Test double-injection on .srt does NOT corrupt timestamps or duplicate lines
+const srtDir = path.resolve('.verify-srt');
+fs.rmSync(srtDir, { recursive: true, force: true });
+fs.mkdirSync(srtDir, { recursive: true });
+const srtPath = path.join(srtDir, 'test.srt');
+fs.writeFileSync(srtPath, '1\n00:00:01,000 --> 00:00:03,000\nHello world\n\n2\n00:00:04,000 --> 00:00:06,000\nGoodbye\n', 'utf8');
+const srtScan = scanGameFolder(srtDir);
+const srtEntries = extractStringsFromFiles(srtScan.files).map((e, i) => ({
+  ...e,
+  target: i === 0 ? 'Linha 1\nLinha 2' : 'Adeus',
+  status: 'translated',
+}));
+const srtProj = {
+  version: 1,
+  id: 'srt',
+  name: 'SRT Test',
+  gameFolder: srtDir,
+  engine: 'generic',
+  engineLabel: 'Generic',
+  sourceLang: 'en',
+  targetLang: 'pt-BR',
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  toneInstruction: '',
+  entries: srtEntries,
+  glossary: [],
+  backups: [],
+};
+injectTranslations(srtProj, { mode: 'in-place', createBackup: false });
+const after1 = fs.readFileSync(srtPath, 'utf8');
+injectTranslations(srtProj, { mode: 'in-place', createBackup: false });
+const after2 = fs.readFileSync(srtPath, 'utf8');
+fs.rmSync(srtDir, { recursive: true, force: true });
+if (after1 !== after2 || !after2.includes('00:00:04,000 --> 00:00:06,000')) {
+  throw new Error(`SRT double-injection corruption!\nAfter1:\n${after1}\nAfter2:\n${after2}`);
+}
+console.log('SRT double-injection safety: OK (identical output)');
 
 // 4. Verify Translation Memory (TM) exact-match reuse
 const tmResult = await translateEntries(

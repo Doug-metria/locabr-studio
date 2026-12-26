@@ -189,7 +189,11 @@ function extractSimplePakEntries(
         }
 
         const safeRel = normalized.replace(/^\/+/, '');
-        const dstPath = path.join(outDir, safeRel);
+        const resolvedOut = path.resolve(outDir);
+        const dstPath = path.resolve(resolvedOut, safeRel);
+        if (!dstPath.startsWith(resolvedOut + path.sep)) {
+          continue;
+        }
         fs.mkdirSync(path.dirname(dstPath), { recursive: true });
         fs.writeFileSync(dstPath, payload);
         extracted.push(dstPath);
