@@ -1,0 +1,14 @@
+{
+  "gameTitle": "Echoes of Elderwood",
+  "currencyUnit": "Gold",
+  "terms": {
+    "basic": ["Level", "HP", "MP", "TP", "EXP"],
+    "commands": ["Attack", "Defend", "Item", "Skills", "Equipment", "Status", "Save Game", "New Game", "Continue", "Options", "Exit"],
+    "params": ["Max HP", "Max MP", "Attack", "Defense"],
+    "messages": {
+      "actionFailure": "There was no effect on %1!",
+      "obtainGold": "%1 \\G found!",
+      "victory": "Your party was victorious!"
+    }
+  }
+}

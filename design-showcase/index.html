@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocaBR Studio — 4 Formatos Diferentes</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', 'Inter', -apple-system, sans-serif;
+      background: #0a0a0c;
+      color: #f4f4f5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .switcher {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(10,10,12,0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      padding: 12px 24px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .switcher-title { font-size: 13px; font-weight: 700; color: #fff; }
+    .switcher-title span { color: #a1a1aa; font-weight: 400; margin-left: 8px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tab-btn {
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.04);
+      color: #d4d4d8;
+      padding: 7px 14px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s;
+    }
+    .tab-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .tab-btn.active { background: #fff; color: #09090b; border-color: #fff; }
+
+    .stage {
+      flex: 1; padding: 26px; display: flex; flex-direction: column; align-items: center; gap: 14px;
+    }
+    .meta {
+      width: 100%; max-width: 1220px;
+      display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px;
+    }
+    .meta h2 { font-size: 17px; font-weight: 700; color: #fff; }
+    .meta p { font-size: 13px; color: #a1a1aa; }
+
+    .frame {
+      width: 100%; max-width: 1220px; height: 680px;
+      border-radius: 20px; overflow: hidden; display: none; flex-direction: column;
+      box-shadow: 0 36px 90px -20px rgba(0,0,0,0.85);
+      border: 1px solid rgba(255,255,255,0.1);
+      position: relative;
+    }
+    .frame.active { display: flex; }
+
+    .wbar {
+      height: 36px; display: flex; justify-content: space-between; align-items: center;
+      padding: 0 14px; font-size: 11.5px; color: #a1a1aa; flex-shrink: 0;
+    }
+    .dots { display: flex; gap: 16px; opacity: 0.7; }
+
+    /* ================================================================
+       1. CINEMA FOCUS (Palco central + Dock flutuante embaixo)
+       ================================================================ */
+    .f1 {
+      background:
+        radial-gradient(ellipse 70% 50% at 50% 25%, rgba(99,102,241,0.16), transparent 65%),
+        radial-gradient(ellipse 50% 40% at 80% 80%, rgba(16,185,129,0.1), transparent 60%),
+        #0c0d11;
+    }
+    .f1 .center {
+      flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
+      padding: 20px 60px 80px; gap: 22px;
+    }
+    .f1 .kicker {
+      font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #818cf8; font-weight: 700;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .f1 .source {
+      font-size: 26px; font-weight: 400; color: #a1a1aa; text-align: center; max-width: 760px; line-height: 1.4;
+    }
+    .f1 .editor-card {
+      width: 100%; max-width: 780px;
+      background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 22px; padding: 26px 30px; backdrop-filter: blur(18px);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .f1 .ptbr {
+      font-size: 28px; font-weight: 600; color: #ffffff; line-height: 1.38;
+    }
+    .f1 .card-foot {
+      margin-top: 20px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.07);
+      display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #a1a1aa;
+    }
+    .f1 .btn-big {
+      background: #fff; color: #09090b; font-weight: 700; padding: 10px 20px; border-radius: 99px; font-size: 13px;
+    }
+    .f1 .dock {
+      position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 6px; padding: 7px; border-radius: 99px;
+      background: rgba(20,20,26,0.9); border: 1px solid rgba(255,255,255,0.12);
+      backdrop-filter: blur(20px); box-shadow: 0 18px 40px rgba(0,0,0,0.6);
+    }
+    .f1 .dock span {
+      padding: 9px 18px; border-radius: 99px; font-size: 12.5px; font-weight: 600; color: #a1a1aa;
+    }
+    .f1 .dock span.on { background: rgba(255,255,255,0.14); color: #fff; }
+
+    /* ================================================================
+       2. COMMAND DOCK (Rail fino de ícones + Feed de cards inline)
+       ================================================================ */
+    .f2 {
+      background: #101114;
+      flex-direction: row !important;
+    }
+    .f2 .rail {
+      width: 64px; background: #0a0b0e; border-right: 1px solid rgba(255,255,255,0.07);
+      display: flex; flex-direction: column; align-items: center; padding: 16px 0; gap: 14px;
+    }
+    .f2 .ico {
+      width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+      font-size: 16px; color: #71717a; background: transparent;
+    }
+    .f2 .ico.on { background: #1e293b; color: #38bdf8; box-shadow: inset 0 0 0 1px rgba(56,189,248,0.3); }
+    .f2 .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    .f2 .cmd-wrap {
+      padding: 18px 34px 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .f2 .cmd {
+      flex: 1; max-width: 620px; height: 46px; border-radius: 14px;
+      background: #18191e; border: 1px solid rgba(255,255,255,0.1);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+      color: #a1a1aa; font-size: 13.5px;
+    }
+    .f2 .feed {
+      flex: 1; padding: 10px 34px 28px; display: flex; flex-direction: column; gap: 14px; overflow: hidden;
+    }
+    .f2 .card {
+      background: #16171c; border: 1px solid rgba(255,255,255,0.07); border-radius: 18px;
+      padding: 20px 24px; display: grid; grid-template-columns: 1fr 1fr auto; gap: 24px; align-items: center;
+    }
+    .f2 .card.focus {
+      background: linear-gradient(135deg, #171c26, #14161b);
+      border-color: rgba(56,189,248,0.45);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.4);
+    }
+    .f2 .tag { font-size: 11px; color: #38bdf8; font-weight: 700; margin-bottom: 6px; }
+    .f2 .pill-ok { padding: 7px 14px; border-radius: 10px; background: #0ea5e9; color: #04131c; font-weight: 800; font-size: 12px; }
+
+    /* ================================================================
+       3. EDITORIAL SPLIT (Roteiro 50/50 lado a lado, zero sidebar)
+       ================================================================ */
+    .f3 {
+      background: #141311; color: #f5f2ec;
+    }
+    .f3 .top {
+      height: 54px; padding: 0 28px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,0.08); background: #181714;
+    }
+    .f3 .split { flex: 1; display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+    .f3 .col { padding: 34px 44px; overflow: hidden; display: flex; flex-direction: column; gap: 24px; }
+    .f3 .col.right { background: #1a1916; border-left: 1px solid rgba(255,255,255,0.08); }
+    .f3 .col-head { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #a8a29e; font-weight: 700; }
+    .f3 .line { padding-bottom: 20px; border-bottom: 1px dashed rgba(255,255,255,0.07); }
+    .f3 .speaker { font-size: 11px; font-weight: 700; color: #f59e0b; letter-spacing: 0.08em; margin-bottom: 6px; }
+    .f3 .txt { font-size: 19px; line-height: 1.5; color: #e7e5e4; }
+    .f3 .txt.dim { color: #a8a29e; }
+    .f3 .txt.active { color: #fff; background: rgba(245,158,11,0.1); padding: 8px 12px; border-radius: 10px; border-left: 3px solid #f59e0b; }
+
+    /* ================================================================
+       4. BENTO HUB (Visual Launcher Moderno / Steam-inspired)
+       ================================================================ */
+    .f4 {
+      background:
+        radial-gradient(ellipse 60% 45% at 10% 0%, rgba(244,63,94,0.16), transparent 60%),
+        radial-gradient(ellipse 55% 45% at 90% 15%, rgba(251,146,60,0.12), transparent 60%),
+        #0b0b0f;
+    }
+    .f4 .grid {
+      flex: 1; padding: 24px 32px 30px; display: grid;
+      grid-template-columns: 1.5fr 1fr 1fr; grid-template-rows: 1.15fr 1fr; gap: 18px;
+    }
+    .f4 .bento {
+      border-radius: 24px; padding: 26px; background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; justify-content: space-between;
+      overflow: hidden; position: relative;
+    }
+    .f4 .hero {
+      grid-column: span 2;
+      background: linear-gradient(135deg, rgba(244,63,94,0.25) 0%, rgba(20,20,28,0.92) 60%);
+      border-color: rgba(244,63,94,0.3);
+    }
+    .f4 .big-num { font-size: 52px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+    .f4 .btn-w {
+      display: inline-block; padding: 11px 22px; border-radius: 14px; background: #fff; color: #09090b;
+      font-weight: 800; font-size: 13px;
+    }
+    .f4 .btn-r {
+      display: inline-block; padding: 11px 22px; border-radius: 14px; background: #f43f5e; color: #fff;
+      font-weight: 800; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header class="switcher">
+    <div class="switcher-title">LocaBR Studio <span>— 4 Formatos Totalmente Diferentes</span></div>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="show(0)">1. Cinema Focus</button>
+      <button class="tab-btn" onclick="show(1)">2. Command Dock</button>
+      <button class="tab-btn" onclick="show(2)">3. Roteiro 50/50</button>
+      <button class="tab-btn" onclick="show(3)">4. Bento Hub</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="meta">
+      <h2 id="meta-title">1. Cinema Focus — Palco Central + Dock Flutuante</h2>
+      <p id="meta-desc">Sem tabela apertada e sem barra lateral. A fala do jogo ganha destaque total no centro, com dock flutuante embaixo.</p>
+    </div>
+
+    <!-- 1. CINEMA FOCUS -->
+    <section class="frame f1 active">
+      <div class="wbar">
+        <div><strong style="color:#fff">LocaBR</strong> Studio</div>
+        <div style="font-size:11px">Final Fantasy Resonance • 42% concluído</div>
+        <div class="dots"><span>—</span><span>□</span><span>✕</span></div>
+      </div>
+      <div class="center">
+        <div class="kicker"><span>● ST_12ARMS_00::001</span><span>•</span><span>LINHA 1 DE 24.970</span></div>
+        <p class="source">“What in the...? I can sense a strange presence here.”</p>
+        <div class="editor-card">
+          <p class="ptbr">Mas o que...? Sinto uma presença estranha por aqui.</p>
+          <div class="card-foot">
+            <span>Modelo: <strong style="color:#e4e4e7">Qwen 2.5 (7B Local)</strong> • Concordância OK</span>
+            <div style="display:flex;gap:10px;align-items:center;">
+              <span style="padding:8px 14px;border-radius:99px;background:rgba(255,255,255,0.08);color:#fff;">Retraduzir</span>
+              <span class="btn-big">Aprovar &amp; Próxima →</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dock">
+        <span>Início</span>
+        <span>Scanner</span>
+        <span class="on">Traduzir</span>
+        <span>Glossário</span>
+        <span>Gerar .PAK</span>
+      </div>
+    </section>
+
+    <!-- 2. COMMAND DOCK -->
+    <section class="frame f2">
+      <div class="rail">
+        <div style="width:36px;height:36px;border-radius:11px;background:#38bdf8;color:#04131c;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:14px;">BR</div>
+        <div class="ico" style="margin-top:16px">⌂</div>
+        <div class="ico">⌕</div>
+        <div class="ico on">文</div>
+        <div class="ico">☰</div>
+        <div class="ico">⤓</div>
+        <div class="ico" style="margin-top:auto">⚙</div>
+      </div>
+      <div class="main">
+        <div class="wbar">
+          <div>LocaBR Studio • <strong>Command Dock</strong></div>
+          <div class="dots"><span>—</span><span>□</span><span>✕</span></div>
+        </div>
+        <div class="cmd-wrap">
+          <div class="cmd">
+            <span>⌕ &nbsp;Buscar falas, menus, itens ou digite um comando...</span>
+            <kbd style="background:rgba(255,255,255,0.08);padding:3px 8px;border-radius:6px;font-size:11px">Ctrl+K</kbd>
+          </div>
+          <span class="pill-ok">Traduzir Pendentes (Qwen)</span>
+        </div>
+        <div class="feed">
+          <div class="card focus">
+            <div>
+              <div class="tag">ST_12ARMS_00::001 • DIÁLOGO</div>
+              <div style="font-size:15px;color:#e4e4e7">What in the...? I can sense a strange presence here.</div>
+            </div>
+            <div style="font-size:15px;color:#fff;font-weight:600">Mas o que...? Sinto uma presença estranha por aqui.</div>
+            <span class="pill-ok">Aprovar</span>
+          </div>
+          <div class="card">
+            <div>
+              <div class="tag" style="color:#a1a1aa">ST_12ARMS_00::003 • DIÁLOGO</div>
+              <div style="font-size:15px;color:#cbd5e1">Where is this? I can see the sky outside, but...</div>
+            </div>
+            <div style="font-size:15px;color:#d4d4d8">Que lugar é esse? Posso ver o céu lá fora, mas...</div>
+            <span style="font-size:11px;color:#38bdf8;font-weight:700">Auto</span>
+          </div>
+          <div class="card">
+            <div>
+              <div class="tag" style="color:#a1a1aa">ST_12ARMS_00::005 • DIÁLOGO</div>
+              <div style="font-size:15px;color:#cbd5e1">But that's odd. I can't think of any cultures that revere them in such a way.</div>
+            </div>
+            <div style="font-size:15px;color:#d4d4d8">Mas isso é estranho. Não consigo pensar em nenhuma cultura que os venerasse dessa forma.</div>
+            <span style="font-size:11px;color:#38bdf8;font-weight:700">Auto</span>
+          </div>
+          <div class="card">
+            <div>
+              <div class="tag" style="color:#a1a1aa">ST_12ARMS_00::004 • DIÁLOGO</div>
+              <div style="font-size:15px;color:#cbd5e1">These altars appear to be dedicated to armaments.</div>
+            </div>
+            <div style="font-size:14px;color:#52525b;font-style:italic">Clique para traduzir...</div>
+            <span style="font-size:11px;color:#71717a">Pendente</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. EDITORIAL SPLIT (ROTEIRO 50/50) -->
+    <section class="frame f3">
+      <div class="top">
+        <div style="display:flex;align-items:center;gap:18px;">
+          <strong style="font-size:14px;letter-spacing:-0.01em;">LocaBR <span style="color:#f59e0b">Script</span></strong>
+          <span style="font-size:12px;color:#a8a29e">Final Fantasy Resonance &nbsp;/&nbsp; Game.locres</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <span style="font-size:12px;color:#a8a29e">42% traduzido</span>
+          <span style="padding:7px 14px;border-radius:8px;background:#f59e0b;color:#141311;font-weight:800;font-size:12px">Traduzir Cena</span>
+          <span style="padding:7px 14px;border-radius:8px;background:rgba(255,255,255,0.08);color:#fff;font-size:12px;font-weight:600">Gerar .PAK</span>
+        </div>
+      </div>
+      <div class="split">
+        <div class="col">
+          <div class="col-head">Original (Inglês)</div>
+          <div class="line">
+            <div class="speaker">ST_12ARMS_00 :: 001</div>
+            <p class="txt">What in the...? I can sense a strange presence here.</p>
+          </div>
+          <div class="line">
+            <div class="speaker">ST_12ARMS_00 :: 003</div>
+            <p class="txt dim">Where is this? I can see the sky outside, but...</p>
+          </div>
+          <div class="line">
+            <div class="speaker">ST_12ARMS_00 :: 005</div>
+            <p class="txt dim">But that's odd. I can't think of any cultures that revere them in such a way.</p>
+          </div>
+          <div class="line" style="border-bottom:none">
+            <div class="speaker">ST_12ARMS_00 :: 004</div>
+            <p class="txt dim">These altars appear to be dedicated to armaments.</p>
+          </div>
+        </div>
+        <div class="col right">
+          <div class="col-head" style="color:#f59e0b">Roteiro PT-BR (Editável)</div>
+          <div class="line">
+            <div class="speaker">EDITANDO AGORA</div>
+            <p class="txt active">Mas o que...? Sinto uma presença estranha por aqui.</p>
+          </div>
+          <div class="line">
+            <div class="speaker">AUTO • QWEN 2.5</div>
+            <p class="txt">Que lugar é esse? Posso ver o céu lá fora, mas...</p>
+          </div>
+          <div class="line">
+            <div class="speaker">AUTO • QWEN 2.5</div>
+            <p class="txt">Mas isso é estranho. Não consigo pensar em nenhuma cultura que os venerasse dessa forma.</p>
+          </div>
+          <div class="line" style="border-bottom:none">
+            <div class="speaker" style="color:#78716c">PENDENTE</div>
+            <p class="txt" style="color:#57534e;font-style:italic">Clique para traduzir ou digitar...</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. BENTO HUB -->
+    <section class="frame f4">
+      <div class="wbar">
+        <div><strong style="color:#fff">LocaBR</strong> Studio</div>
+        <div style="font-size:11px;color:#a1a1aa">Hub de Tradução PT-BR</div>
+        <div class="dots"><span>—</span><span>□</span><span>✕</span></div>
+      </div>
+      <div class="grid">
+        <div class="bento hero">
+          <div>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.14em;color:#fda4af;text-transform:uppercase;">Projeto Ativo • Unreal Engine 5</span>
+            <h3 style="font-size:34px;font-weight:800;margin-top:8px;letter-spacing:-0.03em;">Final Fantasy Resonance</h3>
+            <p style="font-size:13.5px;color:#d4d4d8;margin-top:6px;">Game.locres (inglês) extraído automaticamente • Pronto para tradução</p>
+          </div>
+          <div style="display:flex;gap:12px;align-items:center;">
+            <span class="btn-w">Continuar Revisão →</span>
+            <span class="btn-r">Traduzir com Qwen</span>
+          </div>
+        </div>
+
+        <div class="bento">
+          <span style="font-size:12px;color:#a1a1aa;font-weight:600">Progresso Geral</span>
+          <div>
+            <div class="big-num" style="color:#fb7185">42%</div>
+            <p style="font-size:12px;color:#a1a1aa;margin-top:6px">10.480 de 24.970 falas</p>
+          </div>
+        </div>
+
+        <div class="bento">
+          <span style="font-size:12px;color:#a1a1aa;font-weight:600">Motor de IA</span>
+          <div>
+            <div style="font-size:24px;font-weight:800">Qwen 2.5</div>
+            <p style="font-size:12px;color:#4ade80;margin-top:4px">● Local • Grátis • Online</p>
+          </div>
+        </div>
+
+        <div class="bento">
+          <span style="font-size:12px;color:#a1a1aa;font-weight:600">Glossário</span>
+          <div>
+            <div class="big-num" style="font-size:40px">12</div>
+            <p style="font-size:12px;color:#a1a1aa;margin-top:4px">termos travados</p>
+          </div>
+        </div>
+
+        <div class="bento" style="background:linear-gradient(135deg, rgba(16,185,129,0.16), rgba(15,23,42,0.8));border-color:rgba(52,211,153,0.28);">
+          <span style="font-size:12px;color:#6ee7b7;font-weight:600">Exportação Direta</span>
+          <div>
+            <div style="font-size:20px;font-weight:800">LocaBR_PTBR_P.pak</div>
+            <p style="font-size:12px;color:#cbd5e1;margin-top:6px">Gerar mod pronto para ~mods/</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const infos = [
+      ['1. Cinema Focus — Palco Central + Dock Flutuante', 'Sem tabela apertada e sem barra lateral. A fala do jogo ganha destaque total no centro, com dock flutuante embaixo.'],
+      ['2. Command Dock — Rail de Ícones + Feed Inline', 'Barra lateral ultra-fina (64px) estilo Arc/Raycast, barra de busca gigante Ctrl+K e cards que você edita direto neles.'],
+      ['3. Roteiro 50/50 — Editorial Split', 'Zero barras laterais: traduzir o jogo parece ler e escrever o roteiro de um filme lado a lado.'],
+      ['4. Bento Hub — Launcher Moderno', 'Visual ousado e contemporâneo em blocos grandes (Bento Grid), com foco no jogo e ações diretas em 1 clique.'],
+    ];
+    function show(idx) {
+      document.querySelectorAll('.frame').forEach((el, i) => el.classList.toggle('active', i === idx));
+      document.querySelectorAll('.tab-btn').forEach((el, i) => el.classList.toggle('active', i === idx));
+      document.getElementById('meta-title').textContent = infos[idx][0];
+      document.getElementById('meta-desc').textContent = infos[idx][1];
+    }
+  </script>
+</body>
+</html>

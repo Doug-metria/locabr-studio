@@ -1,0 +1,178 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { scanGameFolder } = require('../dist-electron/core/scanner.js');
+const { extractStringsFromFiles } = require('../dist-electron/core/extractor.js');
+const { translateEntries } = require('../dist-electron/core/translator.js');
+const { injectTranslations } = require('../dist-electron/core/injector.js');
+const { validatePlaceholders } = require('../dist-electron/core/placeholders.js');
+const { parseLocres, serializeLocres } = require('../dist-electron/core/locres.js');
+const { buildCommunityPatch, mergeCommunityPatch } = require('../dist-electron/core/communityPatch.js');
+
+// 1. Test native Unreal Engine .locres round-trip (parse -> translate -> serialize -> re-parse)
+const sampleLocresPath = path.resolve('sample-game/game/localization/Game.locres');
+const origBuf = serializeLocres({
+  version: 1,
+  entries: [
+    { namespace: 'UI', key: 'Play', hash: 101, value: 'Start Adventure' },
+    { namespace: 'Dialogue', key: 'Greeting', hash: 102, value: 'Welcome, {player}! Find the crystal.' },
+  ],
+});
+fs.mkdirSync(path.dirname(sampleLocresPath), { recursive: true });
+fs.writeFileSync(sampleLocresPath, origBuf);
+const parsedBack = parseLocres(fs.readFileSync(sampleLocresPath));
+if (parsedBack.entries.length !== 2) {
+  throw new Error(`Expected 2 locres entries, got ${parsedBack.entries.length}`);
+}
+console.log('Locres round-trip: OK (2 entries)');
+
+// 2. Test Unreal Engine steam_api.ini exclusion + packed .pak detection
+const fakeUeDir = path.resolve('.verify-unreal');
+fs.rmSync(fakeUeDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(fakeUeDir, 'Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64'), { recursive: true });
+fs.mkdirSync(path.join(fakeUeDir, 'Game/Content/Paks'), { recursive: true });
+fs.writeFileSync(
+  path.join(fakeUeDir, 'Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_api.ini'),
+  '[Game]\nLanguage=english\n[User]\nUserName=test\n'
+);
+fs.writeFileSync(path.join(fakeUeDir, 'Game/Content/Paks/Game.pak'), 'FAKEPAK');
+const ueScan = scanGameFolder(fakeUeDir);
+fs.rmSync(fakeUeDir, { recursive: true, force: true });
+if (ueScan.engine !== 'unreal' || ueScan.files.length !== 0 || ueScan.packedInfo?.pakCount !== 1) {
+  throw new Error(`Unreal scan check failed: ${JSON.stringify(ueScan)}`);
+}
+console.log('Unreal detection + steam_api.ini ignore: OK');
+
+// 3. Full scan/extract/translate/inject test on sample-game (including .locres!)
+const sampleDir = path.resolve('sample-game');
+const scan = scanGameFolder(sampleDir);
+console.log('Engine:', scan.engine, '| Label:', scan.engineLabel, '| Files:', scan.files.length);
+
+const entries = extractStringsFromFiles(scan.files);
+console.log('Extracted entries:', entries.length);
+
+const translated = await translateEntries({
+  entryIds: entries.map((e) => e.id),
+  entries,
+  glossary: [{ id: 'g1', source: 'Elderwood', target: 'Bosque Ancião', category: 'local' }],
+  sourceLang: 'Inglês',
+  targetLang: 'Português do Brasil',
+  toneInstruction: 'Natural PT-BR',
+  settings: {
+    provider: 'demo',
+    geminiApiKey: '',
+    geminiModel: 'gemini-3.6-flash',
+    batchSize: 15,
+    defaultTone: '',
+    autoBackupBeforeInject: true,
+  },
+});
+
+const trMap = new Map(translated.map((t) => [t.id, t.target]));
+const updatedEntries = entries.map((e) => ({
+  ...e,
+  target: trMap.get(e.id) || e.target,
+}));
+
+for (const e of updatedEntries) {
+  const check = validatePlaceholders(e.source, e.target);
+  if (!check.valid) {
+    throw new Error(`Placeholder mismatch: ${e.source} => ${e.target}`);
+  }
+}
+console.log('Placeholder preservation: OK (0 broken)');
+
+const patchDir = path.resolve('.verify-patch');
+fs.rmSync(patchDir, { recursive: true, force: true });
+const { result } = injectTranslations(
+  {
+    version: 1,
+    id: 'test',
+    name: 'Echoes Test',
+    gameFolder: sampleDir,
+    engine: scan.engine,
+    engineLabel: scan.engineLabel,
+    sourceLang: 'en',
+    targetLang: 'pt-BR',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    toneInstruction: '',
+    entries: updatedEntries,
+    glossary: [],
+    backups: [],
+  },
+  { mode: 'patch', createBackup: false, patchDir }
+);
+
+const patchedLocres = parseLocres(fs.readFileSync(path.join(patchDir, 'game/localization/Game.locres')));
+if (!patchedLocres.entries[0].value.includes('Iniciar Aventura')) {
+  throw new Error(`Expected translated .locres value, got: ${patchedLocres.entries[0].value}`);
+}
+console.log('Patched .locres verified:', patchedLocres.entries.map((e) => e.value));
+
+fs.rmSync(patchDir, { recursive: true, force: true });
+
+// 4. Verify Translation Memory (TM) exact-match reuse
+const tmResult = await translateEntries(
+  {
+    entryIds: [entries[0].id],
+    entries: [entries[0]],
+    glossary: [],
+    sourceLang: 'en',
+    targetLang: 'pt-BR',
+    toneInstruction: '',
+    settings: {
+      provider: 'demo',
+      geminiApiKey: '',
+      geminiModel: 'gemini-3.6-flash',
+      ollamaUrl: 'http://localhost:11434',
+      ollamaModel: 'llama3.2',
+      deeplApiKey: '',
+      deeplFreeTier: true,
+      batchSize: 15,
+      defaultTone: '',
+      autoBackupBeforeInject: true,
+      useTranslationMemory: true,
+    },
+  },
+  undefined,
+  { [entries[0].source.trim()]: 'TEXTO_VIND0_DA_TM' }
+);
+if (tmResult[0]?.target !== 'TEXTO_VIND0_DA_TM' || !tmResult[0]?.fromTm) {
+  throw new Error(`TM reuse check failed: ${JSON.stringify(tmResult)}`);
+}
+console.log('Translation Memory (TM) reuse: OK');
+
+// 5. Verify Community Patch export & merge
+const baseProject = {
+  version: 1,
+  id: 'p1',
+  name: 'Echoes Test',
+  gameFolder: sampleDir,
+  engine: scan.engine,
+  engineLabel: scan.engineLabel,
+  sourceLang: 'en',
+  targetLang: 'pt-BR',
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  toneInstruction: '',
+  entries: updatedEntries,
+  glossary: [{ id: 'g1', source: 'Elderwood', target: 'Bosque Ancião', category: 'local' }],
+  backups: [],
+};
+const communityPatch = buildCommunityPatch(baseProject, 'Tester');
+const freshProject = {
+  ...baseProject,
+  entries: entries.map((e) => ({ ...e, target: '', status: 'pending' })),
+  glossary: [],
+};
+const merged = mergeCommunityPatch(freshProject, communityPatch);
+if (merged.stats.matched !== updatedEntries.length || merged.stats.addedGlossary !== 1) {
+  throw new Error(`Community patch merge failed: ${JSON.stringify(merged.stats)}`);
+}
+console.log('Community Patch export/merge: OK', merged.stats);
+
+console.log('Patch export result:', result);
+console.log('ALL CORE CHECKS PASSED!');

@@ -1,0 +1,21 @@
+{
+  "displayName": "Elderwood Village",
+  "events": [
+    null,
+    {
+      "id": 1,
+      "name": "Village Elder",
+      "pages": [
+        {
+          "list": [
+            { "code": 101, "indent": 0, "parameters": ["Elder", 0, 0, 2, "Elder"] },
+            { "code": 401, "indent": 0, "parameters": ["Welcome to the village, \\N[1]!"] },
+            { "code": 401, "indent": 0, "parameters": ["The dark dragon has returned to the northern forest."] },
+            { "code": 102, "indent": 0, "parameters": [["Yes, I will help!", "I need to rest first."], 1, 0, 2, 0] },
+            { "code": 0, "indent": 0, "parameters": [] }
+          ]
+        }
+      ]
+    }
+  ]
+}

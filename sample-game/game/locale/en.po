@@ -1,0 +1,9 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Chapter 1: The Awakening"
+msgstr ""
+
+msgid "Thank you for playing the demo!"
+msgstr ""

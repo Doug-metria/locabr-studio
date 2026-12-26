@@ -1,0 +1,4 @@
+key,speaker,source,target
+dlg_001,Blacksmith,"Welcome, hero! Need a better sword or shield?",
+dlg_002,Merchant,"This magic potion restores %d health points.",
+dlg_003,Guard,"The castle gate is closed until morning.",

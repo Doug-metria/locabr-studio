@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-electron/
+release/
+
+# Local game extraction / backup / temp files
+.locabr_backups/
+.locabr_extracted/
+locabr_mod/
+locabr_patch/
+.verify-*/
+*.locabr.json
+
+# External downloaded binaries (downloaded/bundled separately on release)
+tools/*.exe
+tools/*.dll
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

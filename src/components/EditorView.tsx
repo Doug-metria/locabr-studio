@@ -1,0 +1,780 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Search,
+  Sparkles,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Wand2,
+  Copy,
+  Replace,
+  Loader2,
+  Filter,
+  Tag,
+  ChevronUp,
+  ChevronDown,
+  Square,
+} from 'lucide-react';
+import { checkPlaceholders } from '../lib/placeholders';
+import type {
+  AppSettings,
+  EntryStatus,
+  LocaBRProject,
+  TranslateBatchProgress,
+  TranslationEntry,
+} from '../types/app';
+
+interface EditorViewProps {
+  project: LocaBRProject;
+  settings: AppSettings;
+  onUpdateEntry: (id: string, patch: Partial<TranslationEntry>) => void;
+  onTranslateIds: (entryIds: string[]) => Promise<void>;
+  onCancelTranslation: () => void;
+  onBatchReplace: (find: string, replaceWith: string, onlyFilteredIds: string[]) => number;
+  isTranslating: boolean;
+  progress: TranslateBatchProgress | null;
+}
+
+type StatusFilter = 'all' | 'done' | EntryStatus | 'tag-error';
+
+export const EditorView: React.FC<EditorViewProps> = ({
+  project,
+  settings,
+  onUpdateEntry,
+  onTranslateIds,
+  onCancelTranslation,
+  onBatchReplace,
+  isTranslating,
+  progress,
+}) => {
+  const PAGE_SIZE = 100;
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [fileFilter, setFileFilter] = useState<string>('all');
+  const [namespaceFilter, setNamespaceFilter] = useState<string>('all');
+  const [page, setPage] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    project.entries[0]?.id ?? null
+  );
+  const [showReplace, setShowReplace] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [emptyApproveWarning, setEmptyApproveWarning] = useState(false);
+
+  const filesList = useMemo(() => {
+    return Array.from(new Set(project.entries.map((e) => e.fileRelativePath))).sort();
+  }, [project.entries]);
+
+  const namespaceList = useMemo(() => {
+    const ns = new Set<string>();
+    for (const e of project.entries) {
+      if (e.keyPath.includes('::')) {
+        ns.add(e.keyPath.split('::')[0]);
+      } else if (e.keyPath.includes('.')) {
+        ns.add(e.keyPath.split('.')[0]);
+      }
+    }
+    return Array.from(ns).sort().slice(0, 120);
+  }, [project.entries]);
+
+  const counts = useMemo(() => {
+    let pending = 0;
+    let done = 0;
+    let reviewed = 0;
+    let issues = 0;
+    for (const e of project.entries) {
+      if (e.target.trim().length > 0) done++;
+      else pending++;
+      if (e.status === 'reviewed') reviewed++;
+      if (e.status === 'flagged' || !checkPlaceholders(e.source, e.target).valid) issues++;
+    }
+    return { all: project.entries.length, pending, done, reviewed, issues };
+  }, [project.entries]);
+
+  const filteredEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return project.entries.filter((entry) => {
+      if (fileFilter !== 'all' && entry.fileRelativePath !== fileFilter) return false;
+      if (namespaceFilter !== 'all') {
+        const entryNs = entry.keyPath.includes('::')
+          ? entry.keyPath.split('::')[0]
+          : entry.keyPath.split('.')[0];
+        if (entryNs !== namespaceFilter) return false;
+      }
+      if (statusFilter === 'done') {
+        if (!entry.target.trim()) return false;
+      } else if (statusFilter === 'tag-error') {
+        if (checkPlaceholders(entry.source, entry.target).valid) return false;
+      } else if (statusFilter !== 'all') {
+        if (entry.status !== statusFilter) return false;
+      }
+      if (q) {
+        const hay = `${entry.source} ${entry.target} ${entry.keyPath} ${entry.speaker || ''} ${entry.fileRelativePath}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [project.entries, search, statusFilter, fileFilter, namespaceFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pagedEntries = useMemo(() => {
+    const start = safePage * PAGE_SIZE;
+    return filteredEntries.slice(start, start + PAGE_SIZE);
+  }, [filteredEntries, safePage]);
+
+  const selectedIndex = useMemo(
+    () => filteredEntries.findIndex((e) => e.id === selectedId),
+    [filteredEntries, selectedId]
+  );
+
+  const selectedEntry = useMemo(
+    () => (selectedIndex >= 0 ? filteredEntries[selectedIndex] : pagedEntries[0] ?? null),
+    [filteredEntries, selectedIndex, pagedEntries]
+  );
+
+  const selectedCheck = selectedEntry
+    ? checkPlaceholders(selectedEntry.source, selectedEntry.target)
+    : { valid: true, missing: [], extra: [] };
+
+  const pendingFilteredIds = useMemo(
+    () => filteredEntries.filter((e) => !e.target.trim()).map((e) => e.id),
+    [filteredEntries]
+  );
+
+  const pendingPageIds = useMemo(
+    () => pagedEntries.filter((e) => !e.target.trim()).map((e) => e.id),
+    [pagedEntries]
+  );
+
+  const goToRelative = (delta: number) => {
+    if (!selectedEntry || filteredEntries.length === 0) return;
+    const idx = filteredEntries.findIndex((e) => e.id === selectedEntry.id);
+    const nextIdx = Math.max(0, Math.min(filteredEntries.length - 1, idx + delta));
+    setSelectedId(filteredEntries[nextIdx].id);
+    setPage(Math.floor(nextIdx / PAGE_SIZE));
+    setEmptyApproveWarning(false);
+  };
+
+  // Prevent approving blank translations as "reviewed"
+  const handleMarkReviewedAndNext = () => {
+    if (!selectedEntry) return;
+    if (!selectedEntry.target.trim()) {
+      setEmptyApproveWarning(true);
+      return;
+    }
+    setEmptyApproveWarning(false);
+    onUpdateEntry(selectedEntry.id, { status: 'reviewed' });
+    const idx = filteredEntries.findIndex((e) => e.id === selectedEntry.id);
+    if (idx >= 0 && idx < filteredEntries.length - 1) {
+      const nextIdx = idx + 1;
+      setSelectedId(filteredEntries[nextIdx].id);
+      setPage(Math.floor(nextIdx / PAGE_SIZE));
+    }
+  };
+
+  const handleSetStatus = (val: EntryStatus) => {
+    if (!selectedEntry) return;
+    if (val === 'reviewed' && !selectedEntry.target.trim()) {
+      setEmptyApproveWarning(true);
+      return;
+    }
+    setEmptyApproveWarning(false);
+    onUpdateEntry(selectedEntry.id, { status: val });
+  };
+
+  const statusBadge = (entry: TranslationEntry) => {
+    const ph = checkPlaceholders(entry.source, entry.target);
+    if (!ph.valid) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25">
+          <AlertTriangle className="w-3 h-3" /> Tag
+        </span>
+      );
+    }
+    switch (entry.status) {
+      case 'reviewed':
+        return (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
+            <CheckCircle2 className="w-3 h-3" /> Revisada
+          </span>
+        );
+      case 'translated':
+        return (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/25">
+            <Sparkles className="w-3 h-3" /> Auto
+          </span>
+        );
+      case 'flagged':
+        return (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-400/25">
+            <AlertTriangle className="w-3 h-3" /> Atenção
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/[0.04] text-slate-400 border border-white/[0.08]">
+            <Clock className="w-3 h-3" /> Pendente
+          </span>
+        );
+    }
+  };
+
+  const charRatio =
+    selectedEntry && selectedEntry.source.length > 0 && selectedEntry.target.trim().length > 0
+      ? Math.round((selectedEntry.target.length / selectedEntry.source.length) * 100)
+      : null;
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      {/* Toolbar */}
+      <div className="px-6 py-4 border-b border-white/[0.06] bg-[#080b12]/80 backdrop-blur-xl space-y-3 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-white tracking-tight leading-tight">
+              Editor & Revisão Manual
+            </h2>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {filteredEntries.length} de {project.entries.length} linha(s) • <kbd className="px-1.5 py-0.5 rounded bg-white/[0.07] text-slate-300 font-mono text-[10px]">Ctrl+Enter</kbd> aprova e avança
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setShowReplace((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                showReplace
+                  ? 'bg-cyan-500/15 text-cyan-200 border-cyan-400/30'
+                  : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+              }`}
+            >
+              <Replace className="w-3.5 h-3.5" />
+              Substituir
+            </button>
+            {isTranslating ? (
+              <button
+                onClick={onCancelTranslation}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors shadow-lg"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                Parar
+              </button>
+            ) : (
+              <>
+                <button
+                  disabled={pendingPageIds.length === 0}
+                  onClick={() => onTranslateIds(pendingPageIds)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] disabled:opacity-40 text-xs font-semibold text-white transition-colors"
+                  title="Traduzir apenas as linhas pendentes desta página (até 100)"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-rose-400" />
+                  Traduzir Página ({pendingPageIds.length})
+                </button>
+                <button
+                  disabled={pendingFilteredIds.length === 0}
+                  onClick={() => onTranslateIds(pendingFilteredIds)}
+                  className="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Traduzir Tudo ({pendingFilteredIds.length})
+                  <span className="text-[10px] opacity-80">
+                    [
+                    {settings.provider === 'demo'
+                      ? 'Demo'
+                      : settings.provider === 'ollama'
+                      ? 'Ollama'
+                      : settings.provider === 'deepl'
+                      ? 'DeepL'
+                      : 'Gemini'}
+                    ]
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Quick Status Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: 'Todas', count: counts.all },
+              { id: 'pending', label: 'Pendentes', count: counts.pending },
+              { id: 'done', label: 'Já Traduzidas', count: counts.done },
+              { id: 'reviewed', label: 'Revisadas', count: counts.reviewed },
+              { id: 'tag-error', label: 'Erro de Tag', count: counts.issues },
+            ] as Array<{ id: StatusFilter; label: string; count: number }>
+          ).map((tab) => {
+            const active = statusFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setStatusFilter(tab.id);
+                  setPage(0);
+                }}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                  active
+                    ? 'bg-rose-500/20 border-rose-400/45 text-white shadow-sm'
+                    : 'bg-white/[0.03] border-white/[0.07] text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
+                    active ? 'bg-rose-500/30 text-rose-100' : 'bg-white/[0.06] text-zinc-400'
+                  }`}
+                >
+                  {tab.count.toLocaleString('pt-BR')}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search & Filters */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Buscar no original, tradução, personagem ou chave..."
+              className="w-full pl-10 pr-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-400/50"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Filter className="w-3.5 h-3.5 text-slate-500" />
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as StatusFilter);
+                setPage(0);
+              }}
+              className="px-3 py-2 rounded-xl bg-[#121218] border border-white/[0.08] text-xs text-slate-200 focus:outline-none focus:border-rose-400/50"
+            >
+              <option className="bg-[#121218] text-white" value="all">Todos os status</option>
+              <option className="bg-[#121218] text-white" value="done">Já traduzidas ({counts.done})</option>
+              <option className="bg-[#121218] text-white" value="pending">Pendentes</option>
+              <option className="bg-[#121218] text-white" value="translated">Auto-traduzidas</option>
+              <option className="bg-[#121218] text-white" value="reviewed">Revisadas</option>
+              <option className="bg-[#121218] text-white" value="flagged">Com atenção</option>
+              <option className="bg-[#121218] text-white" value="tag-error">Com erro de tag</option>
+            </select>
+          </div>
+
+          <select
+            value={fileFilter}
+            onChange={(e) => {
+              setFileFilter(e.target.value);
+              setPage(0);
+            }}
+            className="px-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-slate-200 max-w-[200px] truncate focus:outline-none focus:border-emerald-400/50"
+          >
+            <option value="all">Todos os arquivos ({filesList.length})</option>
+            {filesList.map((f) => (
+              <option key={f} value={f}>
+                {f.split('/').pop()}
+              </option>
+            ))}
+          </select>
+
+          {namespaceList.length > 1 && (
+            <select
+              value={namespaceFilter}
+              onChange={(e) => {
+                setNamespaceFilter(e.target.value);
+                setPage(0);
+              }}
+              className="px-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-cyan-200 max-w-[210px] truncate focus:outline-none focus:border-cyan-400/50"
+              title="Filtrar por Namespace (Diálogos, Menus, Itens, etc.)"
+            >
+              <option value="all">Todos os grupos ({namespaceList.length})</option>
+              {namespaceList.map((ns) => (
+                <option key={ns} value={ns}>
+                  {ns}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* Find & Replace Drawer */}
+        {showReplace && (
+          <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-black/40 border border-white/[0.08]">
+            <input
+              type="text"
+              value={findText}
+              onChange={(e) => setFindText(e.target.value)}
+              placeholder="Localizar em PT-BR..."
+              className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg bg-[#0d121d] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-cyan-400/50"
+            />
+            <input
+              type="text"
+              value={replaceText}
+              onChange={(e) => setReplaceText(e.target.value)}
+              placeholder="Substituir por..."
+              className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg bg-[#0d121d] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-cyan-400/50"
+            />
+            <button
+              disabled={!findText}
+              onClick={() =>
+                onBatchReplace(
+                  findText,
+                  replaceText,
+                  filteredEntries.map((e) => e.id)
+                )
+              }
+              className="px-3.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-[#03131b] text-xs font-bold transition-colors"
+            >
+              Aplicar nos filtrados
+            </button>
+          </div>
+        )}
+
+        {/* Progress Bar */}
+        {isTranslating && progress && (
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/20 space-y-1.5">
+            <div className="flex justify-between text-xs text-emerald-200 font-medium">
+              <span>{progress.message}</span>
+              <span className="font-mono">
+                {progress.done}/{progress.total}
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-black/40 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                style={{
+                  width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Main Split Pane */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Dual Column Segment List (Paginated for 60fps on huge RPGs) */}
+        <div className="flex-1 flex flex-col overflow-hidden border-r border-white/[0.06]">
+          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05]">
+            {pagedEntries.length === 0 ? (
+              <div className="p-14 text-center text-sm text-slate-500">
+                Nenhuma linha corresponde ao filtro atual.
+              </div>
+            ) : (
+              pagedEntries.map((entry) => {
+                const isSelected = selectedEntry?.id === entry.id;
+                return (
+                  <button
+                    key={entry.id}
+                    onClick={() => {
+                      setSelectedId(entry.id);
+                      setEmptyApproveWarning(false);
+                    }}
+                    className={`relative w-full text-left px-5 py-3.5 transition-all grid grid-cols-12 gap-4 items-start ${
+                      isSelected
+                        ? 'bg-gradient-to-r from-rose-500/14 via-orange-500/[0.04] to-transparent'
+                        : 'hover:bg-white/[0.025]'
+                    }`}
+                  >
+                    {isSelected && (
+                      <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-gradient-to-b from-rose-400 to-orange-400" />
+                    )}
+                    <div className="col-span-5 min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono truncate">
+                        <span className="truncate">{entry.fileRelativePath.split('/').pop()}</span>
+                        <span>•</span>
+                        <span className="text-slate-400 truncate">{entry.keyPath}</span>
+                        {entry.speaker && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-300 font-sans font-semibold border border-purple-400/20">
+                            {entry.speaker}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[12.5px] text-slate-200 line-clamp-2 leading-relaxed">
+                        {entry.source}
+                      </p>
+                    </div>
+
+                    <div className="col-span-5 min-w-0">
+                      {entry.target.trim() ? (
+                        <p className="text-[12.5px] text-emerald-100 line-clamp-2 leading-relaxed mt-5">
+                          {entry.target}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-slate-600 italic mt-5">Sem tradução ainda...</p>
+                      )}
+                    </div>
+
+                    <div className="col-span-2 flex justify-end mt-4">{statusBadge(entry)}</div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="shrink-0 px-5 py-2.5 border-t border-white/[0.06] bg-[#080b12]/90 flex items-center justify-between text-xs text-slate-400">
+              <span>
+                Mostrando <strong className="text-slate-200">{safePage * PAGE_SIZE + 1}</strong>–
+                <strong className="text-slate-200">
+                  {Math.min((safePage + 1) * PAGE_SIZE, filteredEntries.length)}
+                </strong>{' '}
+                de <strong className="text-white">{filteredEntries.length.toLocaleString('pt-BR')}</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={safePage === 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  className="px-3 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-35 text-slate-200 font-medium transition-colors"
+                >
+                  Anterior
+                </button>
+                <span className="font-mono text-[11px] text-slate-300 px-1">
+                  {safePage + 1}/{totalPages}
+                </span>
+                <button
+                  disabled={safePage >= totalPages - 1}
+                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                  className="px-3 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-35 text-slate-200 font-medium transition-colors"
+                >
+                  Próxima
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Detail Inspector */}
+        <div className="w-[420px] shrink-0 bg-[#080b12]/90 backdrop-blur-xl overflow-y-auto p-5 flex flex-col gap-4">
+          {!selectedEntry ? (
+            <div className="m-auto text-center text-xs text-slate-500">
+              Selecione uma linha à esquerda para revisar.
+            </div>
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/[0.06]">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase tracking-[0.14em] font-bold text-slate-400">
+                      Revisão Individual
+                    </span>
+                    {statusBadge(selectedEntry)}
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-400 break-all">
+                    {selectedEntry.fileRelativePath} → {selectedEntry.keyPath}
+                  </p>
+                  {(selectedEntry.speaker || selectedEntry.context) && (
+                    <p className="text-[11px] text-cyan-300/90 font-medium">
+                      {selectedEntry.speaker ? `Personagem: ${selectedEntry.speaker}` : ''}
+                      {selectedEntry.speaker && selectedEntry.context ? ' • ' : ''}
+                      {selectedEntry.context || ''}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => goToRelative(-1)}
+                    className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-slate-300"
+                    title="Linha anterior"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => goToRelative(1)}
+                    className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-slate-300"
+                    title="Próxima linha"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Original Box */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-300">Texto Original</label>
+                  <button
+                    onClick={() => {
+                      setEmptyApproveWarning(false);
+                      onUpdateEntry(selectedEntry.id, {
+                        target: selectedEntry.source,
+                        status: 'translated',
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white transition-colors"
+                    title="Copiar original para PT-BR"
+                  >
+                    <Copy className="w-3 h-3" /> Copiar
+                  </button>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-black/35 border border-white/[0.07] text-[13px] text-slate-200 leading-relaxed whitespace-pre-wrap select-text">
+                  {selectedEntry.source}
+                </div>
+              </div>
+
+              {/* Protected Placeholders */}
+              {selectedEntry.placeholders.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-500/[0.06] border border-amber-400/20 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-amber-200 flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5 text-amber-400" />
+                    Tags protegidas (mantenha exatamente iguais)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedEntry.placeholders.map((ph) => {
+                      const kept =
+                        !selectedEntry.target.trim() || selectedEntry.target.includes(ph);
+                      return (
+                        <code
+                          key={ph}
+                          className={`text-[11px] px-2 py-0.5 rounded-md border font-mono ${
+                            kept
+                              ? 'bg-emerald-500/12 text-emerald-300 border-emerald-400/25'
+                              : 'bg-rose-500/15 text-rose-300 border-rose-400/30'
+                          }`}
+                        >
+                          {ph}
+                        </code>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* PT-BR Editor */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-semibold text-emerald-300">Tradução (PT-BR)</label>
+                    {charRatio !== null && (
+                      <span
+                        className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                          charRatio > 140
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : 'bg-white/[0.06] text-slate-400'
+                        }`}
+                        title="Proporção de tamanho em relação ao original"
+                      >
+                        {charRatio}%
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    disabled={isTranslating}
+                    onClick={() => onTranslateIds([selectedEntry.id])}
+                    className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 font-semibold disabled:opacity-40"
+                  >
+                    <Sparkles className="w-3 h-3" /> Traduzir esta linha
+                  </button>
+                </div>
+                <textarea
+                  rows={5}
+                  value={selectedEntry.target}
+                  onChange={(e) => {
+                    setEmptyApproveWarning(false);
+                    onUpdateEntry(selectedEntry.id, {
+                      target: e.target.value,
+                      status: e.target.value.trim() ? 'translated' : 'pending',
+                    });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.ctrlKey && e.key === 'Enter') {
+                      e.preventDefault();
+                      handleMarkReviewedAndNext();
+                    } else if (e.ctrlKey && e.key.toLowerCase() === 't') {
+                      e.preventDefault();
+                      if (!isTranslating) onTranslateIds([selectedEntry.id]);
+                    } else if (e.altKey && e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      goToRelative(1);
+                    } else if (e.altKey && e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      goToRelative(-1);
+                    }
+                  }}
+                  placeholder="Digite ou revise a tradução em português do Brasil..."
+                  className="w-full p-3.5 rounded-2xl bg-black/40 border border-white/[0.12] focus:border-emerald-400/60 focus:outline-none text-[13px] text-white leading-relaxed resize-y"
+                />
+                {emptyApproveWarning && (
+                  <p className="text-[11px] text-rose-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    Preencha ou traduza a linha antes de marcar como Revisada.
+                  </p>
+                )}
+                {!selectedCheck.valid && (
+                  <p className="text-[11px] text-amber-300 flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      Tag(s) ausente(s):{' '}
+                      <code className="font-mono">{selectedCheck.missing.join(', ')}</code>
+                      {selectedCheck.extra.length > 0 && (
+                        <>
+                          {' '}
+                          • extra(s):{' '}
+                          <code className="font-mono">{selectedCheck.extra.join(', ')}</code>
+                        </>
+                      )}
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              {/* Status buttons */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-400">Status da Revisão</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ['reviewed', 'Aprovada / Revisada'],
+                      ['translated', 'Auto-traduzida'],
+                      ['flagged', 'Marcar p/ Atenção'],
+                      ['pending', 'Pendente'],
+                    ] as Array<[EntryStatus, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      onClick={() => handleSetStatus(val)}
+                      className={`px-3 py-2 rounded-xl text-xs font-medium border transition-colors ${
+                        selectedEntry.status === val
+                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                          : 'bg-black/30 border-white/[0.07] text-slate-400 hover:text-white hover:border-white/[0.14]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Reviewer notes */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-400">Notas do Revisor</label>
+                <input
+                  type="text"
+                  value={selectedEntry.notes || ''}
+                  onChange={(e) => onUpdateEntry(selectedEntry.id, { notes: e.target.value })}
+                  placeholder="Ex: conferir gíria no contexto da cena..."
+                  className="w-full px-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-slate-200 focus:outline-none focus:border-cyan-400/50"
+                />
+              </div>
+
+              <button
+                onClick={handleMarkReviewedAndNext}
+                className="btn-primary w-full mt-auto py-2.5 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Aprovar & Ir para Próxima (Ctrl+Enter)
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

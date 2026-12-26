@@ -1,0 +1,12 @@
+{
+  "menu": {
+    "start": "Start Adventure",
+    "load": "Load Game",
+    "settings": "Settings",
+    "quit": "Exit"
+  },
+  "hud": {
+    "health_label": "Health: {hp}/{max_hp}",
+    "quest_prompt": "Press [E] to talk to the village elder."
+  }
+}

@@ -1,0 +1,15 @@
+[
+  null,
+  {
+    "id": 1,
+    "name": "Lucas",
+    "nickname": "The Wanderer",
+    "profile": "A young sword fighter from the northern village searching for the ancient crystal."
+  },
+  {
+    "id": 2,
+    "name": "Aria",
+    "nickname": "Star Mage",
+    "profile": "She studies old magic spells in the castle library."
+  }
+]
