@@ -71,11 +71,22 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const namespaceList = useMemo(() => {
     const ns = new Set<string>();
     for (const e of project.entries) {
+      let group = '';
       if (e.keyPath.includes('::')) {
-        ns.add(e.keyPath.split('::')[0]);
+        group = e.keyPath.split('::')[0];
       } else if (e.keyPath.includes('.')) {
-        ns.add(e.keyPath.split('.')[0]);
+        group = e.keyPath.split('.')[0];
       }
+      group = group.trim();
+      // Ignore noisy technical/regex/URL group names
+      if (
+        !group ||
+        group.length > 42 ||
+        /[*@();/\\]|http/i.test(group)
+      ) {
+        continue;
+      }
+      ns.add(group);
     }
     return Array.from(ns).sort().slice(0, 120);
   }, [project.entries]);
@@ -461,11 +472,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
               setFileFilter(e.target.value);
               setPage(0);
             }}
-            className="px-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-slate-200 max-w-[200px] truncate focus:outline-none focus:border-emerald-400/50"
+            className="px-3 py-2 rounded-xl bg-[#121218] border border-white/[0.08] text-xs text-slate-200 max-w-[200px] truncate focus:outline-none focus:border-rose-400/50"
           >
-            <option value="all">Todos os arquivos ({filesList.length})</option>
+            <option className="bg-[#121218] text-white" value="all">
+              Todos os arquivos ({filesList.length})
+            </option>
             {filesList.map((f) => (
-              <option key={f} value={f}>
+              <option className="bg-[#121218] text-white" key={f} value={f}>
                 {f.split('/').pop()}
               </option>
             ))}
@@ -478,12 +491,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
                 setNamespaceFilter(e.target.value);
                 setPage(0);
               }}
-              className="px-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-cyan-200 max-w-[210px] truncate focus:outline-none focus:border-cyan-400/50"
+              className="px-3 py-2 rounded-xl bg-[#121218] border border-white/[0.08] text-xs text-cyan-200 max-w-[210px] truncate focus:outline-none focus:border-rose-400/50"
               title="Filtrar por Namespace (Diálogos, Menus, Itens, etc.)"
             >
-              <option value="all">Todos os grupos ({namespaceList.length})</option>
+              <option className="bg-[#121218] text-white" value="all">
+                Todos os grupos ({namespaceList.length})
+              </option>
               {namespaceList.map((ns) => (
-                <option key={ns} value={ns}>
+                <option className="bg-[#121218] text-white" key={ns} value={ns}>
                   {ns}
                 </option>
               ))}

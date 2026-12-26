@@ -88,7 +88,7 @@ O projeto cresceu e virou o **LocaBR Studio** — uma ferramenta **100% open-sou
 ## 🚀 Como Começar
 
 ### Opção 1: Instalador Windows (Recomendado)
-1. Baixe o **`LocaBR Studio Setup 1.9.0.exe`** na aba [Releases](../../releases).
+1. Baixe o **`LocaBR Studio Setup 1.9.1.exe`** na aba [Releases](../../releases).
 2. Instale normalmente (já inclui atalho na Área de Trabalho).
 3. Abra o **LocaBR Studio** e clique em **Testar Jogo de Exemplo** ou **Selecionar Pasta do Jogo**.
 

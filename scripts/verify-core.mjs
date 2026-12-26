@@ -317,5 +317,41 @@ if (merged.stats.matched !== updatedEntries.length || merged.stats.addedGlossary
 }
 console.log('Community Patch export/merge: OK', merged.stats);
 
+// 7. Verify scanner ignores BepInEx, C# XML docs, and browscap/user-agent INI files
+const junkDir = path.resolve('.verify-junk-scan');
+fs.rmSync(junkDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(junkDir, 'BepInEx', 'core'), { recursive: true });
+fs.mkdirSync(path.join(junkDir, 'Localization'), { recursive: true });
+fs.writeFileSync(
+  path.join(junkDir, 'BepInEx', 'core', '0Harmony.xml'),
+  '<?xml version="1.0"?><doc><assembly><name>0Harmony</name></assembly><members><member name="T:HarmonyLib.Harmony"><summary>Harmony doc</summary></member></members></doc>',
+  'utf8'
+);
+fs.writeFileSync(
+  path.join(junkDir, 'browscap.ini'),
+  '[* (compatible; Googlebot-Mobile/2]\nParent=DefaultProperties\nBrowser=Googlebot\n',
+  'utf8'
+);
+fs.writeFileSync(
+  path.join(junkDir, 'random_lib.xml'),
+  '<?xml version="1.0"?><doc><assembly><name>Lib</name></assembly></doc>',
+  'utf8'
+);
+fs.writeFileSync(
+  path.join(junkDir, 'Localization', 'dialogues.json'),
+  JSON.stringify({ greeting: 'Welcome back, hero!' }),
+  'utf8'
+);
+const junkScan = scanGameFolder(junkDir);
+const junkRelPaths = junkScan.files.map((f) => f.relativePath.replace(/\\/g, '/'));
+fs.rmSync(junkDir, { recursive: true, force: true });
+if (
+  junkRelPaths.some((p) => p.includes('0Harmony.xml') || p.includes('browscap.ini') || p.includes('random_lib.xml')) ||
+  !junkRelPaths.some((p) => p.includes('dialogues.json'))
+) {
+  throw new Error(`Scanner junk filter failed! Found: ${JSON.stringify(junkRelPaths)}`);
+}
+console.log('Scanner junk filter (BepInEx/XML docs/browscap): OK');
+
 console.log('Patch export result:', result);
 console.log('ALL CORE CHECKS PASSED!');

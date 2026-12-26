@@ -28,6 +28,32 @@ const IGNORED_DIRS = new Set([
   '.locabr_originals',
   'locabr_patch',
   'crashreportclient',
+  // Mod loaders / .NET / Unity runtime / redist junk
+  'bepinex',
+  'melonloader',
+  'monobleedingedge',
+  'mono',
+  'il2cpp_data',
+  'managed',
+  'dotnet',
+  'patchers',
+  'redist',
+  '_commonredist',
+  'directx',
+  'vcredist',
+  'steamworks',
+  'thirdparty',
+  'crashhandler',
+  'licenses',
+  'legal',
+  'docs',
+  'doc',
+  'sdk',
+  'tools',
+  'updater',
+  'cef',
+  'swiftshader',
+  'shaders',
 ]);
 
 const IGNORED_INI_FILES = new Set([
@@ -241,14 +267,43 @@ function shouldSkipJsonFile(relPath: string): boolean {
       'animations.json',
       'tilesets.json',
       'mapinfos.json',
-    ].includes(base) || base.endsWith('.locabr.json')
+      'settings.json',
+      'config.json',
+      'metadata.json',
+      'version.json',
+    ].includes(base) ||
+    base.endsWith('.locabr.json') ||
+    base.endsWith('.deps.json') ||
+    base.endsWith('.runtimeconfig.json')
   );
+}
+
+function shouldSkipXmlFile(fullPath: string, relPath: string): boolean {
+  const base = path.basename(relPath).toLowerCase();
+  if (
+    /(harmony|monomod|newtonsoft|unityengine|microsoft|system\.|bepinex|config|manifest|settings|assembly|policy|licenses|thirdparty|browser|browscap)/.test(
+      base
+    )
+  ) {
+    return true;
+  }
+  // Detect C#/.NET XML documentation files (<doc><assembly>...)
+  try {
+    const head = fs.readFileSync(fullPath, 'utf8').slice(0, 800);
+    if (/<doc>\s*<assembly>/i.test(head) || /<member\s+name="[TMFP]:/i.test(head)) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  return false;
 }
 
 function shouldSkipIniFile(relPath: string): boolean {
   const normalized = relPath.replace(/\\/g, '/').toLowerCase();
   const base = path.basename(normalized);
   if (IGNORED_INI_FILES.has(base)) return true;
+  if (/browscap|useragent|uadata|crawlers|bots/.test(base)) return true;
   if (
     normalized.includes('/steamworks/') ||
     normalized.includes('/thirdparty/') ||
@@ -325,6 +380,7 @@ export function scanGameFolder(gameFolder: string): ScanResult {
 
       if (ext === '.json' && shouldSkipJsonFile(relPath)) continue;
       if (ext === '.ini' && shouldSkipIniFile(relPath)) continue;
+      if (ext === '.xml' && shouldSkipXmlFile(fullPath, relPath)) continue;
 
       const stats = fs.statSync(fullPath);
       if (stats.size > MAX_FILE_SIZE_BYTES) {
@@ -360,6 +416,19 @@ export function scanGameFolder(gameFolder: string): ScanResult {
   }
 
   files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+
+  // If real game localization files exist, automatically uncheck stray non-localization XML/INI/TXT files
+  const isDedicatedGameText = (f: DetectedFile) =>
+    ['locres', 'msbt', 'fmg', 'bethesda', 'rpgmaker-json', 'renpy', 'po'].includes(f.format) ||
+    /(^|\/)(localiz|locale|lang|language|dialogue|dialog|subtitle|text|msg|story|script)/i.test(
+      f.relativePath
+    );
+  const dedicatedFiles = files.filter(isDedicatedGameText);
+  if (dedicatedFiles.length > 0 && dedicatedFiles.length < files.length) {
+    for (const f of files) {
+      f.selected = isDedicatedGameText(f);
+    }
+  }
 
   // Smart auto-selection: when multiple .locres files exist, prefer only English Game.locres
   const locresFiles = files.filter((f) => f.format === 'locres');
