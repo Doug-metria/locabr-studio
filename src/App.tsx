@@ -298,7 +298,7 @@ export default function App() {
     });
   };
 
-  const handleTranslateIds = async (entryIds: string[]) => {
+  const handleTranslateIds = async (entryIds: string[], mode: 'translate' | 'review' = 'translate') => {
     if (!window.locabr || !project || entryIds.length === 0) return;
     try {
       setIsTranslating(true);
@@ -307,9 +307,10 @@ export default function App() {
         total: entryIds.length,
         batchIndex: 1,
         totalBatches: 1,
-        message: 'Preparando tradução...',
+        message: mode === 'review' ? 'Preparando revisão com IA...' : 'Preparando tradução...',
       });
       const results = await window.locabr.translateBatch({
+        mode,
         entryIds,
         entries: project.entries,
         glossary: project.glossary,
@@ -322,8 +323,10 @@ export default function App() {
       pushToast(
         results.length > 0 ? 'success' : 'error',
         results.length > 0
-          ? `${results.length} linha(s) traduzida(s) e salva(s)!`
-          : 'Nenhuma linha foi traduzida. Verifique se o Ollama/API está respondendo.'
+          ? mode === 'review'
+            ? `${results.length} linha(s) revisada(s) e salva(s) pela IA!`
+            : `${results.length} linha(s) traduzida(s) e salva(s)!`
+          : 'Nenhuma linha foi atualizada. Verifique se o Ollama/API está respondendo.'
       );
     } catch (err) {
       pushToast('error', (err as Error).message);

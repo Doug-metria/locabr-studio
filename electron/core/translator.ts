@@ -139,13 +139,18 @@ async function translateBatchWithGemini(
     throw new Error('Configure sua chave da API Gemini em Configurações ou use o Modo Demonstração.');
   }
 
+  const isReview = req.mode === 'review';
   const protectedBatch = batch.map((entry) => {
     const p = maskPlaceholders(entry.source);
+    const currentTarget = isReview && entry.target.trim()
+      ? maskPlaceholders(entry.target).masked
+      : undefined;
     return {
       id: entry.id,
       speaker: entry.speaker || undefined,
       context: entry.context || undefined,
       text: p.masked,
+      current_ptbr: currentTarget,
       tokens: p.tokens,
     };
   });
@@ -155,22 +160,32 @@ async function translateBatchWithGemini(
       ? req.glossary.map((g) => `- "${g.source}" => "${g.target}" (${g.category})`).join('\n')
       : 'Nenhum termo cadastrado.';
 
-  const systemPrompt = [
-    `Você é um tradutor profissional especializado em localização de jogos/RPGs para ${req.targetLang} (Português do Brasil).`,
-    `Traduza cada item de ${req.sourceLang} para ${req.targetLang} de forma natural, fluida e imersiva.`,
-    `Tom/Diretriz: ${req.toneInstruction || 'Natural, imersivo e fiel ao personagem.'}`,
-    'REGRAS OBRIGATÓRIAS:',
-    '1. PRESERVE exatamente qualquer marcador __TAG_0__, __TAG_1__, etc. Não altere nem remova.',
-    '2. Nunca trunque ou abrevie frases; traduza o sentido completo.',
-    '3. Mantenha concordância perfeita de gênero e número em PT-BR.',
-    '4. Evite traduções literais robóticas. Exemplos de bom PT-BR gamer:',
-    '   - "Where is this?" -> "Que lugar é esse?" ou "Onde eu estou?"',
-    '   - "These altars appear to be dedicated to armaments." -> "Esses altares parecem dedicados a armamentos."',
-    '   - "What in the...? I can sense a strange presence here." -> "Mas o que...? Sinto uma presença estranha aqui."',
-    '5. Respeite o glossário abaixo com rigor:',
-    glossaryBlock,
-    '6. Responda SOMENTE com um array JSON válido no formato: [{"id":"...","translation":"..."}].',
-  ].join('\n');
+  const systemPrompt = isReview
+    ? [
+        `Você é um REVISOR SÊNIOR de localização de jogos/RPGs para Português do Brasil (${req.targetLang}).`,
+        'Sua tarefa é revisar cada tradução em "current_ptbr" comparando com o original em "text".',
+        'CORRIJA: concordância de gênero/número, sujeito omitido, traduções literais robóticas, frases cortadas/truncadas e erros gramaticais.',
+        'Se "current_ptbr" já estiver natural e fiel, mantenha igual.',
+        'PRESERVE exatamente qualquer marcador __TAG_0__, __TAG_1__, etc.',
+        `Glossário (use apenas quando for nome próprio):\n${glossaryBlock}`,
+        'Responda SOMENTE com um array JSON válido: [{"id":"...","translation":"..."}].',
+      ].join('\n')
+    : [
+        `Você é um tradutor profissional especializado em localização de jogos/RPGs para ${req.targetLang} (Português do Brasil).`,
+        `Traduza cada item de ${req.sourceLang} para ${req.targetLang} de forma natural, fluida e imersiva.`,
+        `Tom/Diretriz: ${req.toneInstruction || 'Natural, imersivo e fiel ao personagem.'}`,
+        'REGRAS OBRIGATÓRIAS:',
+        '1. PRESERVE exatamente qualquer marcador __TAG_0__, __TAG_1__, etc. Não altere nem remova.',
+        '2. Nunca trunque ou abrevie frases; traduza o sentido completo.',
+        '3. Mantenha concordância perfeita de gênero e número em PT-BR.',
+        '4. Evite traduções literais robóticas. Exemplos de bom PT-BR gamer:',
+        '   - "Where is this?" -> "Que lugar é esse?" ou "Onde eu estou?"',
+        '   - "These altars appear to be dedicated to armaments." -> "Esses altares parecem dedicados a armamentos."',
+        '   - "What in the...? I can sense a strange presence here." -> "Mas o que...? Sinto uma presença estranha aqui."',
+        '5. Respeite o glossário abaixo com rigor:',
+        glossaryBlock,
+        '6. Responda SOMENTE com um array JSON válido no formato: [{"id":"...","translation":"..."}].',
+      ].join('\n');
 
   const payload = {
     system_instruction: {
@@ -182,11 +197,12 @@ async function translateBatchWithGemini(
         parts: [
           {
             text: JSON.stringify(
-              protectedBatch.map(({ id, speaker, context, text }) => ({
+              protectedBatch.map(({ id, speaker, context, text, current_ptbr }) => ({
                 id,
                 speaker,
                 context,
                 text,
+                ...(isReview ? { current_ptbr } : {}),
               }))
             ),
           },
@@ -240,13 +256,18 @@ async function translateBatchWithOllama(
   const baseUrl = (req.settings.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '');
   const model = req.settings.ollamaModel.trim() || 'llama3.2';
 
+  const isReview = req.mode === 'review';
   const protectedBatch = batch.map((entry) => {
     const p = maskPlaceholders(entry.source);
+    const currentTarget = isReview && entry.target.trim()
+      ? maskPlaceholders(entry.target).masked
+      : undefined;
     return {
       id: entry.id,
       speaker: entry.speaker || undefined,
       context: entry.context || undefined,
       text: p.masked,
+      current_ptbr: currentTarget,
       tokens: p.tokens,
     };
   });
@@ -256,21 +277,30 @@ async function translateBatchWithOllama(
       ? req.glossary.map((g) => `- "${g.source}" => "${g.target}"`).join('\n')
       : 'Nenhum.';
 
-  const systemPrompt = [
-    `Você é um tradutor profissional de RPGs e jogos para Português do Brasil (${req.targetLang}).`,
-    `Traduza o campo "text" de cada item de ${req.sourceLang} para PT-BR natural, com concordância perfeita de gênero e número.`,
-    `Tom: ${req.toneInstruction || 'Natural e imersivo para jogos.'}`,
-    'REGRAS:',
-    '1. PRESERVE exatamente todos os marcadores __TAG_0__, __TAG_1__, etc.',
-    '2. Nunca trunque, corte ou omita partes da frase nem o sujeito.',
-    '3. Evite traduções literais. Exemplos:',
-    '   - "Where is this?" -> "Que lugar é esse?"',
-    '   - "These altars appear to be dedicated to armaments." -> "Esses altares parecem dedicados a armamentos."',
-    '   - "What in the...? I can sense a strange presence here." -> "Mas o que...? Sinto uma presença estranha aqui."',
-    '4. Respeite o glossário abaixo SOMENTE quando a palavra for usada como nome próprio/personagem/local (se aparecer em minúsculo como substantivo comum, traduza normalmente — ex.: "Rain" personagem permanece "Rain", mas "heavy rain" vira "chuva forte"):',
-    glossaryBlock,
-    '5. Responda SOMENTE com um objeto JSON no formato exato: {"items":[{"id":"<mesmo id>","translation":"<texto em pt-BR>"}]}.',
-  ].join('\n');
+  const systemPrompt = isReview
+    ? [
+        `Você é um REVISOR SÊNIOR de localização de RPGs para Português do Brasil (${req.targetLang}).`,
+        'Compare "text" (original) com "current_ptbr" (tradução atual) e melhore concordância de gênero/número, naturalidade, sujeito omitido e frases truncadas.',
+        'PRESERVE exatamente todos os marcadores __TAG_0__, __TAG_1__, etc.',
+        'Respeite o glossário abaixo apenas quando usado como nome próprio:',
+        glossaryBlock,
+        'Responda SOMENTE com JSON válido: {"items":[{"id":"<mesmo id>","translation":"<texto revisado em pt-BR>"}]}.',
+      ].join('\n')
+    : [
+        `Você é um tradutor profissional de RPGs e jogos para Português do Brasil (${req.targetLang}).`,
+        `Traduza o campo "text" de cada item de ${req.sourceLang} para PT-BR natural, com concordância perfeita de gênero e número.`,
+        `Tom: ${req.toneInstruction || 'Natural e imersivo para jogos.'}`,
+        'REGRAS:',
+        '1. PRESERVE exatamente todos os marcadores __TAG_0__, __TAG_1__, etc.',
+        '2. Nunca trunque, corte ou omita partes da frase nem o sujeito.',
+        '3. Evite traduções literais. Exemplos:',
+        '   - "Where is this?" -> "Que lugar é esse?"',
+        '   - "These altars appear to be dedicated to armaments." -> "Esses altares parecem dedicados a armamentos."',
+        '   - "What in the...? I can sense a strange presence here." -> "Mas o que...? Sinto uma presença estranha aqui."',
+        '4. Respeite o glossário abaixo SOMENTE quando a palavra for usada como nome próprio/personagem/local (se aparecer em minúsculo como substantivo comum, traduza normalmente — ex.: "Rain" personagem permanece "Rain", mas "heavy rain" vira "chuva forte"):',
+        glossaryBlock,
+        '5. Responda SOMENTE com um objeto JSON no formato exato: {"items":[{"id":"<mesmo id>","translation":"<texto em pt-BR>"}]}.',
+      ].join('\n');
 
   let response: Response;
   try {
@@ -288,11 +318,12 @@ async function translateBatchWithOllama(
           {
             role: 'user',
             content: JSON.stringify({
-              items: protectedBatch.map(({ id, speaker, context, text }) => ({
+              items: protectedBatch.map(({ id, speaker, context, text, current_ptbr }) => ({
                 id,
                 speaker,
                 context,
                 text,
+                ...(isReview ? { current_ptbr } : {}),
               })),
             }),
           },
@@ -458,8 +489,8 @@ export async function translateEntries(
   const results: Array<{ id: string; target: string; fromTm?: boolean }> = [];
   const pendingForAi: TranslationEntry[] = [];
 
-  // Apply Translation Memory (TM) exact matches first & emit immediately
-  if (req.settings.useTranslationMemory && translationMemory) {
+  // Apply Translation Memory (TM) exact matches first & emit immediately (skip TM on AI review!)
+  if (req.mode !== 'review' && req.settings.useTranslationMemory && translationMemory) {
     const tmHits: Array<{ id: string; target: string; fromTm?: boolean }> = [];
     for (const entry of targets) {
       const mem = translationMemory[entry.source.trim()];
@@ -515,7 +546,7 @@ export async function translateEntries(
       total: targets.length,
       batchIndex: b + 1,
       totalBatches,
-      message: `Traduzindo lote ${b + 1}/${totalBatches} com ${providerLabel}... (${results.length} salva(s))`,
+      message: `${req.mode === 'review' ? 'Revisando' : 'Traduzindo'} lote ${b + 1}/${totalBatches} com ${providerLabel}... (${results.length} salva(s))`,
     });
 
     let batchOut: Array<{ id: string; target: string }> = [];

@@ -143,6 +143,7 @@ export interface PatchMergeResult {
 }
 
 export interface TranslateBatchRequest {
+  mode?: 'translate' | 'review';
   entryIds: string[];
   entries: TranslationEntry[];
   glossary: GlossaryTerm[];

@@ -28,7 +28,7 @@ interface EditorViewProps {
   project: LocaBRProject;
   settings: AppSettings;
   onUpdateEntry: (id: string, patch: Partial<TranslationEntry>) => void;
-  onTranslateIds: (entryIds: string[]) => Promise<void>;
+  onTranslateIds: (entryIds: string[], mode?: 'translate' | 'review') => Promise<void>;
   onCancelTranslation: () => void;
   onBatchReplace: (find: string, replaceWith: string, onlyFilteredIds: string[]) => number;
   isTranslating: boolean;
@@ -147,6 +147,11 @@ export const EditorView: React.FC<EditorViewProps> = ({
     [pagedEntries]
   );
 
+  const translatedPageIds = useMemo(
+    () => pagedEntries.filter((e) => e.target.trim().length > 0).map((e) => e.id),
+    [pagedEntries]
+  );
+
   const goToRelative = (delta: number) => {
     if (!selectedEntry || filteredEntries.length === 0) return;
     const idx = filteredEntries.findIndex((e) => e.id === selectedEntry.id);
@@ -261,8 +266,17 @@ export const EditorView: React.FC<EditorViewProps> = ({
             ) : (
               <>
                 <button
+                  disabled={translatedPageIds.length === 0}
+                  onClick={() => onTranslateIds(translatedPageIds, 'review')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 disabled:opacity-40 text-xs font-semibold text-cyan-200 transition-colors"
+                  title="Pedir para a IA revisar e polir as traduções já feitas nesta página"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300" />
+                  Revisar Página com IA ({translatedPageIds.length})
+                </button>
+                <button
                   disabled={pendingPageIds.length === 0}
-                  onClick={() => onTranslateIds(pendingPageIds)}
+                  onClick={() => onTranslateIds(pendingPageIds, 'translate')}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] disabled:opacity-40 text-xs font-semibold text-white transition-colors"
                   title="Traduzir apenas as linhas pendentes desta página (até 100)"
                 >
@@ -665,13 +679,25 @@ export const EditorView: React.FC<EditorViewProps> = ({
                       </span>
                     )}
                   </div>
-                  <button
-                    disabled={isTranslating}
-                    onClick={() => onTranslateIds([selectedEntry.id])}
-                    className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 font-semibold disabled:opacity-40"
-                  >
-                    <Sparkles className="w-3 h-3" /> Traduzir esta linha
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    {selectedEntry.target.trim().length > 0 && (
+                      <button
+                        disabled={isTranslating}
+                        onClick={() => onTranslateIds([selectedEntry.id], 'review')}
+                        className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:text-emerald-200 font-semibold disabled:opacity-40"
+                        title="Pedir para a IA revisar e melhorar a tradução atual"
+                      >
+                        <CheckCircle2 className="w-3 h-3" /> Revisar com IA
+                      </button>
+                    )}
+                    <button
+                      disabled={isTranslating}
+                      onClick={() => onTranslateIds([selectedEntry.id], 'translate')}
+                      className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 font-semibold disabled:opacity-40"
+                    >
+                      <Sparkles className="w-3 h-3" /> Traduzir esta linha
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   rows={5}
