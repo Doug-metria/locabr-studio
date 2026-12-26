@@ -20,6 +20,7 @@ interface ScannerViewProps {
   onScanFolder: (folderPath?: string) => Promise<void>;
   onExtractUnrealPaks: () => Promise<void>;
   onExtractRenpyRpa: () => Promise<void>;
+  onOpenTblRom: (romPath: string, tblPath: string) => Promise<void>;
   onTrySampleGame: () => Promise<void>;
   onToggleFile: (fileId: string) => void;
   onToggleAll: (selected: boolean) => void;
@@ -34,6 +35,7 @@ const FORMAT_BADGES: Record<DetectedFile['format'], string> = {
   msbt: 'bg-rose-500/15 text-rose-300 border-rose-400/30',
   fmg: 'bg-red-500/15 text-red-300 border-red-400/30',
   bethesda: 'bg-amber-500/15 text-amber-300 border-amber-400/30',
+  tbl: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-400/30',
   'rpgmaker-json': 'bg-purple-500/15 text-purple-300 border-purple-400/25',
   renpy: 'bg-pink-500/15 text-pink-300 border-pink-400/25',
   json: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/25',
@@ -59,6 +61,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   onScanFolder,
   onExtractUnrealPaks,
   onExtractRenpyRpa,
+  onOpenTblRom,
   onTrySampleGame,
   onToggleFile,
   onToggleAll,
@@ -69,6 +72,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 }) => {
   const [projectName, setProjectName] = useState('');
   const [tone, setTone] = useState(defaultTone);
+  const [romPath, setRomPath] = useState('');
+  const [tblPath, setTblPath] = useState('');
 
   const selectedFiles = scanResult?.files.filter((f) => f.selected) ?? [];
   const totalEstStrings = selectedFiles.reduce((acc, f) => acc + f.estimatedStrings, 0);
@@ -386,6 +391,81 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             )}
           </>
         )}
+
+        {/* Retro ROM + .tbl Tool Card (NES/SNES/Mega Drive/GBA/NDS/PS1/PS2) */}
+        <div className="glass-panel rounded-3xl p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                Modo Retrô — ROM + Tabela de Caracteres (.tbl)
+              </h3>
+              <p className="text-xs text-zinc-400 mt-1">
+                Para jogos clássicos não compactados de <strong className="text-zinc-200">NES/Famicom, SNES, Mega Drive, GBA, NDS, PS1 e PS2</strong>.
+              </p>
+            </div>
+            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-400/25">
+              ROM Hacking
+            </span>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-3">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                value={romPath}
+                placeholder="Arquivo da ROM (.nes, .sfc, .md, .gba, .nds, .bin)..."
+                className="flex-1 px-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs font-mono text-zinc-200 placeholder:text-zinc-600"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const p = await window.locabr?.selectFile('Selecione a ROM do jogo', [
+                    { name: 'ROMs Clássicas', extensions: ['nes', 'sfc', 'smc', 'md', 'gen', 'bin', 'gba', 'gb', 'gbc', 'nds', 'iso'] },
+                    { name: 'Todos os arquivos', extensions: ['*'] },
+                  ]);
+                  if (p) setRomPath(p);
+                }}
+                className="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 shrink-0"
+              >
+                Escolher ROM
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                value={tblPath}
+                placeholder="Tabela de caracteres (.tbl)..."
+                className="flex-1 px-3 py-2 rounded-xl bg-black/35 border border-white/[0.08] text-xs font-mono text-zinc-200 placeholder:text-zinc-600"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const p = await window.locabr?.selectFile('Selecione a tabela .tbl', [
+                    { name: 'Tabela de Caracteres', extensions: ['tbl', 'txt'] },
+                  ]);
+                  if (p) setTblPath(p);
+                }}
+                className="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 shrink-0"
+              >
+                Escolher .tbl
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              disabled={!romPath || !tblPath || isBusy}
+              onClick={() => onOpenTblRom(romPath, tblPath)}
+              className="btn-primary inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-40"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Extrair Textos da ROM (.tbl)
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

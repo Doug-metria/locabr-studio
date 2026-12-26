@@ -7,6 +7,8 @@ import { injectTranslations, restoreBackup } from './core/injector';
 import { translateEntries } from './core/translator';
 import { extractUnrealArchives, findUnrealPaksDir, packUnrealModPak } from './core/unrealPak';
 import { extractRenpyArchives } from './core/renpyRpa';
+import { decodeWithTbl, parseTbl } from './core/tbl';
+import crypto from 'node:crypto';
 import {
   buildCommunityPatch,
   loadTranslationMemory,
@@ -100,6 +102,45 @@ function registerIpcHandlers() {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     return result.filePaths[0];
+  });
+
+  ipcMain.handle(
+    'dialog:selectFile',
+    async (_event, title?: string, filters?: Electron.FileFilter[]) => {
+      const result = await dialog.showOpenDialog({
+        title: title || 'Selecione um arquivo',
+        properties: ['openFile'],
+        filters: filters || [{ name: 'Todos os arquivos', extensions: ['*'] }],
+      });
+      if (result.canceled || result.filePaths.length === 0) return null;
+      return result.filePaths[0];
+    }
+  );
+
+  ipcMain.handle('tbl:extract', (_event, romPath: string, tblPath: string, minLength = 3) => {
+    const romBuf = fs.readFileSync(romPath);
+    const tblContent = fs.readFileSync(tblPath, 'utf8');
+    const table = parseTbl(tblContent);
+    const decoded = decodeWithTbl(romBuf, table, { minLength });
+    const relName = path.basename(romPath);
+
+    return decoded.map((item, idx) => ({
+      id: crypto.createHash('sha1').update(`${relName}:${item.offset}`).digest('hex').slice(0, 14),
+      fileRelativePath: relName,
+      format: 'tbl' as const,
+      keyPath: `0x${item.offset.toString(16).toUpperCase()}`,
+      context: `ROM + .tbl (${item.byteLength} bytes)`,
+      source: item.text,
+      target: '',
+      status: 'pending' as const,
+      placeholders: [],
+      meta: {
+        offset: item.offset,
+        byteLength: item.byteLength,
+        tblPath,
+        index: idx,
+      },
+    }));
   });
 
   ipcMain.handle('app:getSampleGamePath', () => getSampleGamePath());

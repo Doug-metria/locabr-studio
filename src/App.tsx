@@ -180,6 +180,43 @@ export default function App() {
     }
   };
 
+  const handleOpenTblRom = async (romPath: string, tblPath: string) => {
+    if (!window.locabr) return;
+    try {
+      setIsBusy(true);
+      const entries = await window.locabr.extractTblRom(romPath, tblPath, 3);
+      if (entries.length === 0) {
+        pushToast('info', 'Nenhum bloco de texto encontrado com essa tabela .tbl.');
+        return;
+      }
+      const romName = romPath.split(/[\\/]/).pop() || 'ROM';
+      const gameFolder = romPath.replace(/[\\/][^\\/]+$/, '');
+      const newProject: LocaBRProject = {
+        version: 1,
+        id: crypto.randomUUID(),
+        name: romName.replace(/\.[^.]+$/, ''),
+        gameFolder,
+        engine: 'generic',
+        engineLabel: 'ROM Clássica (.tbl)',
+        sourceLang: 'Inglês (en)',
+        targetLang: 'Português do Brasil (pt-BR)',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        toneInstruction: settings.defaultTone,
+        entries,
+        glossary: [],
+        backups: [],
+      };
+      setProject(newProject);
+      setActiveTab('editor');
+      pushToast('success', `${entries.length} bloco(s) extraído(s) da ROM via .tbl!`);
+    } catch (err) {
+      pushToast('error', `Erro ao ler ROM/.tbl: ${(err as Error).message}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const handleExtractRenpyRpa = async () => {
     if (!window.locabr || !scanResult) return;
     try {
@@ -600,6 +637,7 @@ export default function App() {
             onScanFolder={handleScanFolder}
             onExtractUnrealPaks={handleExtractUnrealPaks}
             onExtractRenpyRpa={handleExtractRenpyRpa}
+            onOpenTblRom={handleOpenTblRom}
             onTrySampleGame={handleTrySampleGame}
             onToggleFile={handleToggleFile}
             onToggleAll={handleToggleAll}

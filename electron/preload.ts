@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('locabr', {
   closeWindow: () => ipcRenderer.invoke('window:close'),
 
   selectFolder: (title?: string) => ipcRenderer.invoke('dialog:selectFolder', title),
+  selectFile: (title?: string, filters?: Electron.FileFilter[]) =>
+    ipcRenderer.invoke('dialog:selectFile', title, filters),
+  extractTblRom: (romPath: string, tblPath: string, minLength?: number) =>
+    ipcRenderer.invoke('tbl:extract', romPath, tblPath, minLength),
   getSampleGamePath: () => ipcRenderer.invoke('app:getSampleGamePath'),
   openPath: (targetPath: string) => ipcRenderer.invoke('shell:openPath', targetPath),
 

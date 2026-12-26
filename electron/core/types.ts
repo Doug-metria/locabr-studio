@@ -21,6 +21,7 @@ export type FileFormat =
   | 'msbt'
   | 'fmg'
   | 'bethesda'
+  | 'tbl'
   | 'srt'
   | 'txt';
 

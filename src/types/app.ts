@@ -21,6 +21,7 @@ export type FileFormat =
   | 'msbt'
   | 'fmg'
   | 'bethesda'
+  | 'tbl'
   | 'srt'
   | 'txt';
 
@@ -189,6 +190,11 @@ export interface LocaBRBridge {
   toggleMaximizeWindow: () => Promise<boolean>;
   closeWindow: () => Promise<void>;
   selectFolder: (title?: string) => Promise<string | null>;
+  selectFile: (
+    title?: string,
+    filters?: Array<{ name: string; extensions: string[] }>
+  ) => Promise<string | null>;
+  extractTblRom: (romPath: string, tblPath: string, minLength?: number) => Promise<TranslationEntry[]>;
   getSampleGamePath: () => Promise<string>;
   openPath: (targetPath: string) => Promise<boolean>;
   scanGameFolder: (gameFolder: string) => Promise<ScanResult>;

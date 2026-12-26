@@ -6,6 +6,7 @@ import { parseLocres, serializeLocres } from './locres';
 import { parseMsbt, serializeMsbt } from './msbt';
 import { parseFmg, serializeFmg } from './fmg';
 import { parseBethesdaStrings, serializeBethesdaStrings } from './bethesda';
+import { encodeWithTbl, parseTbl } from './tbl';
 import type { BackupRecord, InjectResult, LocaBRProject, TranslationEntry } from './types';
 
 function safeResolveInside(rootDir: string, relativePath: string): string | null {
@@ -386,6 +387,38 @@ export function injectTranslations(
         fs.writeFileSync(outPath, serializeBethesdaStrings(doc));
         filesWritten++;
         stringsApplied += appliedCount;
+        continue;
+      }
+
+      if (entries[0].format === 'tbl') {
+        const tblPath = String(entries[0].meta?.tblPath || '');
+        if (!tblPath || !fs.existsSync(tblPath)) {
+          errors.push(`Tabela .tbl não encontrada para ${relPath}`);
+          continue;
+        }
+        const table = parseTbl(fs.readFileSync(tblPath, 'utf8'));
+        const romBuf = Buffer.from(fs.readFileSync(srcPath));
+        let appliedCount = 0;
+        let overflowCount = 0;
+
+        for (const e of entries) {
+          if (!e.target.trim()) continue;
+          const offset = Number(e.meta?.offset);
+          const byteLength = Number(e.meta?.byteLength);
+          if (Number.isNaN(offset) || Number.isNaN(byteLength) || byteLength <= 0) continue;
+          const { buffer: enc, overflow } = encodeWithTbl(e.target, table, { maxBytes: byteLength });
+          if (overflow) overflowCount++;
+          enc.copy(romBuf, offset, 0, Math.min(enc.length, byteLength));
+          appliedCount++;
+        }
+
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, romBuf);
+        filesWritten++;
+        stringsApplied += appliedCount;
+        if (overflowCount > 0) {
+          errors.push(`Aviso: ${overflowCount} linha(s) em ${relPath} foram cortadas para caber no espaço original da ROM.`);
+        }
         continue;
       }
 
