@@ -10,7 +10,18 @@ const { injectTranslations } = require('../dist-electron/core/injector.js');
 const { validatePlaceholders } = require('../dist-electron/core/placeholders.js');
 const { parseLocres, serializeLocres } = require('../dist-electron/core/locres.js');
 const { parseMsbt, serializeMsbt } = require('../dist-electron/core/msbt.js');
+const { parseTbl, decodeWithTbl, encodeWithTbl } = require('../dist-electron/core/tbl.js');
 const { buildCommunityPatch, mergeCommunityPatch } = require('../dist-electron/core/communityPatch.js');
+
+// -1. Test classic ROM-hacking .tbl character table module
+const sampleTbl = parseTbl('48=H\n49=I\n4F=O\n4C=L\n41=A\n20= \nFF=[END]\n');
+const rawRom = Buffer.from([0x48, 0x49, 0xff, 0x4f, 0x4c, 0x41, 0xff]);
+const tblEntries = decodeWithTbl(rawRom, sampleTbl);
+const reEncoded = encodeWithTbl('OLA', sampleTbl, { appendEnd: true });
+if (tblEntries.length !== 2 || tblEntries[0].text !== 'HI' || tblEntries[1].text !== 'OLA' || reEncoded.buffer[0] !== 0x4f) {
+  throw new Error(`TBL check failed: ${JSON.stringify(tblEntries)}`);
+}
+console.log('Classic .tbl round-trip: OK (2 entries)');
 
 // 0. Test native Nintendo .msbt binary round-trip (3DS/Wii U/Switch)
 const msbtDoc = {

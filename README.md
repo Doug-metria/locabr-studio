@@ -120,6 +120,7 @@ npm.cmd run dist:win
 - 🤖 **[Tutorial completo: Instalar e configurar o Ollama Local (IA grátis e offline)](docs/TUTORIAL_OLLAMA.md)**
 - ☁️ **[Tutorial: Configurar Gemini API e DeepL API](docs/TUTORIAL_GEMINI_DEEPL.md)**
 - 🎮 **[Tutorial: Traduzir jogos Unreal Engine 4/5 e instalar o mod `~mods/`](docs/TUTORIAL_UNREAL_PAK.md)**
+- 🕹️ **[Tutorial: Consoles Clássicos (PS1, PS2, SNES, GBA, 3DS, PS3, Xbox 360) e módulo `.tbl`](docs/TUTORIAL_CONSOLES_RETRO.md)**
 
 ---
 
