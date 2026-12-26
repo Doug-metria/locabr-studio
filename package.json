@@ -1,6 +1,6 @@
 {
   "name": "locabr-studio",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "author": "Comunidade LocaBR",
   "description": "LocaBR Studio — Estúdio profissional de tradução e revisão de jogos para PT-BR",
   "main": "dist-electron/main.js",

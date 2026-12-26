@@ -19,6 +19,7 @@ export type FileFormat =
   | 'renpy'
   | 'locres'
   | 'msbt'
+  | 'fmg'
   | 'srt'
   | 'txt';
 

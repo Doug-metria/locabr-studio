@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { parseLocres } from './locres';
 import { parseMsbt } from './msbt';
+import { parseFmg } from './fmg';
 import { extractPlaceholders } from './placeholders';
 import type { DetectedFile, TranslationEntry } from './types';
 
@@ -652,6 +653,29 @@ function extractPlainTxt(file: DetectedFile, content: string): TranslationEntry[
   return entries;
 }
 
+function extractFmgFile(file: DetectedFile): TranslationEntry[] {
+  const entries: TranslationEntry[] = [];
+  const doc = parseFmg(fs.readFileSync(file.absolutePath));
+
+  doc.entries.forEach((item) => {
+    if (!isTranslatableString(item.text)) return;
+    entries.push({
+      id: makeId(file.relativePath, `fmg_${item.id}`),
+      fileRelativePath: file.relativePath,
+      format: 'fmg',
+      keyPath: `ID #${item.id}`,
+      context: 'FromSoftware (.fmg — Bloodborne/Souls/Elden Ring)',
+      source: item.text,
+      target: '',
+      status: 'pending',
+      placeholders: extractPlaceholders(item.text),
+      meta: { fmgId: item.id },
+    });
+  });
+
+  return entries;
+}
+
 export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry[] {
   const allEntries: TranslationEntry[] = [];
 
@@ -664,6 +688,10 @@ export function extractStringsFromFiles(files: DetectedFile[]): TranslationEntry
     }
     if (file.format === 'msbt') {
       allEntries.push(...extractMsbtFile(file));
+      continue;
+    }
+    if (file.format === 'fmg') {
+      allEntries.push(...extractFmgFile(file));
       continue;
     }
 

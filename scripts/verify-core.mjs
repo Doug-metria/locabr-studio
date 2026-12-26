@@ -10,6 +10,7 @@ const { injectTranslations } = require('../dist-electron/core/injector.js');
 const { validatePlaceholders } = require('../dist-electron/core/placeholders.js');
 const { parseLocres, serializeLocres } = require('../dist-electron/core/locres.js');
 const { parseMsbt, serializeMsbt } = require('../dist-electron/core/msbt.js');
+const { parseFmg, serializeFmg } = require('../dist-electron/core/fmg.js');
 const { parseTbl, decodeWithTbl, encodeWithTbl } = require('../dist-electron/core/tbl.js');
 const { extractRenpyArchives } = require('../dist-electron/core/renpyRpa.js');
 const { execFileSync } = require('node:child_process');
@@ -84,6 +85,21 @@ if (msbtParsed.entries.length !== 2 || msbtParsed.entries[0].text !== 'Welcome t
   throw new Error(`MSBT round-trip failed: ${JSON.stringify(msbtParsed.entries)}`);
 }
 console.log('Nintendo .msbt round-trip: OK (2 entries)');
+
+// 0.5. Test native FromSoftware .fmg binary round-trip (Bloodborne / Souls / Elden Ring)
+const fmgBuf = serializeFmg({
+  version: 2,
+  bigEndian: false,
+  entries: [
+    { id: 100, text: 'Fear the old blood.' },
+    { id: 101, text: 'YOU DIED' },
+  ],
+});
+const fmgParsed = parseFmg(fmgBuf);
+if (fmgParsed.entries.length !== 2 || fmgParsed.entries[0].text !== 'Fear the old blood.' || fmgParsed.entries[1].id !== 101) {
+  throw new Error(`FMG round-trip failed: ${JSON.stringify(fmgParsed.entries)}`);
+}
+console.log('FromSoftware .fmg round-trip: OK (2 entries)');
 
 // 1. Test native Unreal Engine .locres round-trip (parse -> translate -> serialize -> re-parse)
 const sampleLocresPath = path.resolve('sample-game/game/localization/Game.locres');

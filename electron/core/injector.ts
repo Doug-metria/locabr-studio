@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseCsvLine } from './extractor';
 import { parseLocres, serializeLocres } from './locres';
 import { parseMsbt, serializeMsbt } from './msbt';
+import { parseFmg, serializeFmg } from './fmg';
 import type { BackupRecord, InjectResult, LocaBRProject, TranslationEntry } from './types';
 
 function safeResolveInside(rootDir: string, relativePath: string): string | null {
@@ -335,6 +336,29 @@ export function injectTranslations(
         });
         fs.mkdirSync(path.dirname(outPath), { recursive: true });
         fs.writeFileSync(outPath, serializeMsbt(doc));
+        filesWritten++;
+        stringsApplied += appliedCount;
+        continue;
+      }
+
+      if (entries[0].format === 'fmg') {
+        const doc = parseFmg(fs.readFileSync(srcPath));
+        const byId = new Map<number, string>();
+        for (const e of entries) {
+          if (e.target.trim() && e.meta?.fmgId !== undefined) {
+            byId.set(Number(e.meta.fmgId), e.target);
+          }
+        }
+        let appliedCount = 0;
+        doc.entries.forEach((item) => {
+          const replacement = byId.get(item.id);
+          if (replacement !== undefined) {
+            item.text = replacement;
+            appliedCount++;
+          }
+        });
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, serializeFmg(doc));
         filesWritten++;
         stringsApplied += appliedCount;
         continue;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseLocres } from './locres';
 import { parseMsbt } from './msbt';
+import { parseFmg } from './fmg';
 import type {
   DetectedFile,
   FileFormat,
@@ -66,6 +67,7 @@ const TEXT_EXTENSIONS = new Set([
   '.rpy',
   '.locres',
   '.msbt',
+  '.fmg',
   '.srt',
   '.vtt',
   '.txt',
@@ -125,6 +127,7 @@ function classifyFormat(relPath: string, engine: SupportedEngine): FileFormat | 
 
   if (ext === '.locres') return 'locres';
   if (ext === '.msbt') return 'msbt';
+  if (ext === '.fmg') return 'fmg';
   if (ext === '.rpy') return 'renpy';
   if (ext === '.csv') return 'csv';
   if (ext === '.tsv') return 'tsv';
@@ -178,6 +181,10 @@ function estimateStringsInFile(filePath: string, format: FileFormat): number {
     }
     if (format === 'msbt') {
       const doc = parseMsbt(fs.readFileSync(filePath));
+      return doc.entries.length;
+    }
+    if (format === 'fmg') {
+      const doc = parseFmg(fs.readFileSync(filePath));
       return doc.entries.length;
     }
     const content = fs.readFileSync(filePath, 'utf8');
