@@ -70,14 +70,20 @@ export default function App() {
     });
     window.locabr.getTmStats().then((s) => setTmCount(s?.count ?? 0));
     window.locabr.getRecentProjects().then((list) => setRecentProjects(list ?? []));
-    window.locabr.loadAutosave().then((auto) => setHasAutosave(Boolean(auto)));
+    window.locabr.loadAutosave().then((auto) => {
+      if (auto && Array.isArray(auto.entries) && auto.entries.length > 0) {
+        setHasAutosave(true);
+        setProject(auto);
+        pushToast('info', `Sessão anterior restaurada: "${auto.name}"`);
+      }
+    });
     const unsub = window.locabr.onTranslateProgress((p) => setProgress(p));
     const unsubBatch = window.locabr.onTranslateBatchResult((items) => {
       if (!items || items.length === 0) return;
       const map = new Map(items.map((r) => [r.id, r.target]));
       setProject((prev) => {
         if (!prev) return null;
-        return {
+        const next: LocaBRProject = {
           ...prev,
           updatedAt: new Date().toISOString(),
           entries: prev.entries.map((e) => {
@@ -91,6 +97,9 @@ export default function App() {
             };
           }),
         };
+        // Persist immediately on every completed batch so closing the app never loses a line
+        window.locabr?.autosaveProject(next);
+        return next;
       });
     });
     return () => {
@@ -99,14 +108,21 @@ export default function App() {
     };
   }, []);
 
-  // Debounced autosave so progress is never lost
+  // Debounced autosave + immediate flush when window closes
   useEffect(() => {
     if (!project || !window.locabr) return;
     const timer = setTimeout(() => {
       window.locabr?.autosaveProject(project);
       setHasAutosave(true);
-    }, 1500);
-    return () => clearTimeout(timer);
+    }, 600);
+    const flushOnClose = () => {
+      window.locabr?.autosaveProject(project);
+    };
+    window.addEventListener('beforeunload', flushOnClose);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('beforeunload', flushOnClose);
+    };
   }, [project]);
 
   // Global Ctrl+S shortcut
