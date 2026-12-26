@@ -72,6 +72,7 @@ O projeto cresceu e virou o **LocaBR Studio** — uma ferramenta **100% open-sou
 | Engine / Formato | Extensão | Extração | Re-injeção | Mod / Patch |
 | :--- | :--- | :---: | :---: | :---: |
 | **Unreal Engine (UE4/UE5)** | `.pak` / `.locres` | ✅ | ✅ | ✅ `LocaBR_PTBR_P.pak` |
+| **Unreal Engine 3 (PS3 / X360 / PC)** | `.int`, `.eng`, `.loc` | ✅ | ✅ | ✅ Texto INI/aspas |
 | **Nintendo 3DS / Wii U / Switch** | `.msbt` *(MsgStdBn)* | ✅ | ✅ | ✅ Binário nativo |
 | **RPG Maker MV / MZ** | `.json` | ✅ | ✅ | ✅ |
 | **Ren'Py Visual Novel** | `.rpy` | ✅ | ✅ | ✅ |

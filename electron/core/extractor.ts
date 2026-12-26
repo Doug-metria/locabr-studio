@@ -281,7 +281,9 @@ function extractIni(file: DetectedFile, content: string): TranslationEntry[] {
     const eqIndex = rawLine.indexOf('=');
     if (eqIndex <= 0) return;
     const key = rawLine.slice(0, eqIndex).trim();
-    const value = rawLine.slice(eqIndex + 1).trim();
+    const rawVal = rawLine.slice(eqIndex + 1).trim();
+    const quoted = rawVal.length >= 2 && rawVal.startsWith('"') && rawVal.endsWith('"');
+    const value = quoted ? rawVal.slice(1, -1) : rawVal;
     if (!isTranslatableString(value)) return;
 
     const keyPath = `${currentSection}.${key}`;
@@ -296,7 +298,7 @@ function extractIni(file: DetectedFile, content: string): TranslationEntry[] {
       status: 'pending',
       lineNumber: idx + 1,
       placeholders: extractPlaceholders(value),
-      meta: { lineIndex: idx, rawKey: key },
+      meta: { lineIndex: idx, rawKey: key, quoted },
     });
   });
 

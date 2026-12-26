@@ -99,7 +99,9 @@ function applyEntriesToContent(
       if (Number.isNaN(lineIdx) || !lines[lineIdx]) continue;
       const eq = lines[lineIdx].indexOf('=');
       if (eq > 0) {
-        lines[lineIdx] = `${rawKey}=${entry.target}`;
+        const quoted = Boolean(entry.meta?.quoted);
+        const outVal = quoted ? `"${entry.target.replace(/"/g, '\\"')}"` : entry.target;
+        lines[lineIdx] = `${rawKey}=${outVal}`;
         appliedCount++;
       }
     }

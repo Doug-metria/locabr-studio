@@ -55,6 +55,9 @@ const TEXT_EXTENSIONS = new Set([
   '.csv',
   '.tsv',
   '.ini',
+  '.int',
+  '.eng',
+  '.loc',
   '.properties',
   '.strings',
   '.po',
@@ -124,7 +127,7 @@ function classifyFormat(relPath: string, engine: SupportedEngine): FileFormat | 
   if (ext === '.rpy') return 'renpy';
   if (ext === '.csv') return 'csv';
   if (ext === '.tsv') return 'tsv';
-  if (ext === '.ini') return 'ini';
+  if (ext === '.ini' || ext === '.int' || ext === '.eng' || ext === '.loc') return 'ini';
   if (ext === '.properties') return 'properties';
   if (ext === '.strings') return 'strings';
   if (ext === '.po') return 'po';
