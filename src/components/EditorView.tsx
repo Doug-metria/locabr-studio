@@ -62,6 +62,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [emptyApproveWarning, setEmptyApproveWarning] = useState(false);
+  const [previewWidth, setPreviewWidth] = useState<42 | 54 | 68>(54);
 
   const filesList = useMemo(() => {
     return Array.from(new Set(project.entries.map((e) => e.fileRelativePath))).sort();
@@ -240,6 +241,59 @@ export const EditorView: React.FC<EditorViewProps> = ({
     selectedEntry && selectedEntry.source.length > 0 && selectedEntry.target.trim().length > 0
       ? Math.round((selectedEntry.target.length / selectedEntry.source.length) * 100)
       : null;
+
+  const prevEntry = useMemo(() => {
+    if (!selectedEntry) return null;
+    const idx = project.entries.findIndex((e) => e.id === selectedEntry.id);
+    if (idx <= 0) return null;
+    const candidate = project.entries[idx - 1];
+    return candidate.fileRelativePath === selectedEntry.fileRelativePath ? candidate : null;
+  }, [project.entries, selectedEntry]);
+
+  const previewLines = useMemo(() => {
+    if (!selectedEntry) return [];
+    const text = selectedEntry.target.trim() || selectedEntry.source;
+    const out: string[] = [];
+    for (const para of text.split(/\r?\n/)) {
+      const words = para.split(/\s+/).filter(Boolean);
+      if (words.length === 0) {
+        out.push('');
+        continue;
+      }
+      let cur = '';
+      for (const w of words) {
+        if (!cur) cur = w;
+        else if (cur.length + 1 + w.length <= previewWidth) cur += ' ' + w;
+        else {
+          out.push(cur);
+          cur = w;
+        }
+      }
+      if (cur) out.push(cur);
+    }
+    return out;
+  }, [selectedEntry, previewWidth]);
+
+  const origLineCount = selectedEntry ? selectedEntry.source.split(/\r?\n/).length : 0;
+  const widestPreviewLine = previewLines.reduce((m, l) => Math.max(m, l.length), 0);
+  const qaOverflow = widestPreviewLine > previewWidth;
+  const qaMissingGlossary = useMemo(() => {
+    if (!selectedEntry || !selectedEntry.target.trim()) return [];
+    const missing: string[] = [];
+    for (const g of project.glossary) {
+      if (!g.source || !g.target) continue;
+      const re = new RegExp(`\\b${g.source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
+      if (re.test(selectedEntry.source) && !selectedEntry.target.includes(g.target)) {
+        missing.push(`${g.source} → ${g.target}`);
+      }
+    }
+    return missing.slice(0, 3);
+  }, [selectedEntry, project.glossary]);
+  const qaAllOk =
+    Boolean(selectedEntry?.target.trim()) &&
+    selectedCheck.valid &&
+    !qaOverflow &&
+    qaMissingGlossary.length === 0;
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
@@ -658,6 +712,17 @@ export const EditorView: React.FC<EditorViewProps> = ({
                 </div>
               </div>
 
+              {/* Previous Line Context (Prev:) */}
+              {prevEntry && (
+                <div className="px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.06] text-[11px] text-zinc-400 truncate">
+                  <span className="font-bold text-zinc-500 uppercase tracking-wider mr-1.5">Prev:</span>
+                  {prevEntry.speaker && (
+                    <span className="text-rose-300 font-semibold mr-1">{prevEntry.speaker}:</span>
+                  )}
+                  <span className="text-zinc-300">{prevEntry.target.trim() || prevEntry.source}</span>
+                </div>
+              )}
+
               {/* Original Box */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -836,6 +901,83 @@ export const EditorView: React.FC<EditorViewProps> = ({
                     </span>
                   </p>
                 )}
+              </div>
+
+              {/* In-Game Dialogue Box Preview + Live QA Bar */}
+              <div className="rounded-2xl border border-white/[0.09] bg-[#0b0b10] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between text-[10.5px]">
+                  <span className="uppercase tracking-wider font-bold text-zinc-400">
+                    Preview da Caixa no Jogo
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {([42, 54, 68] as const).map((w) => (
+                      <button
+                        key={w}
+                        onClick={() => setPreviewWidth(w)}
+                        className={`px-1.5 py-0.5 rounded font-mono text-[10px] transition-colors ${
+                          previewWidth === w
+                            ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
+                            : 'bg-white/[0.04] text-zinc-500 hover:text-zinc-200'
+                        }`}
+                        title={`Limite de ${w} caracteres por linha`}
+                      >
+                        {w}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Stylized Game Dialog Box */}
+                <div className="relative rounded-xl bg-gradient-to-br from-[#13131b] to-[#08080c] border border-white/15 px-3.5 pt-4 pb-3 shadow-inner">
+                  {(selectedEntry.speaker || selectedEntry.keyPath.includes('::')) && (
+                    <span className="absolute -top-2.5 left-3 px-2 py-0.5 rounded-md bg-white text-zinc-950 font-extrabold text-[10px] uppercase tracking-wide shadow">
+                      {selectedEntry.speaker || selectedEntry.keyPath.split('::')[0]}
+                    </span>
+                  )}
+                  <div
+                    className={`font-sans text-[12.5px] leading-snug space-y-0.5 ${
+                      qaOverflow ? 'border-r-2 border-rose-500 pr-2' : ''
+                    }`}
+                  >
+                    {previewLines.slice(0, 5).map((ln, idx) => (
+                      <p
+                        key={idx}
+                        className={`${
+                          selectedEntry.target.trim() ? 'text-white' : 'text-zinc-500 italic'
+                        } ${ln.length > previewWidth ? 'text-rose-300' : ''}`}
+                      >
+                        {ln || '\u00A0'}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live QA Status Strip */}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-zinc-400">
+                    <span>
+                      Orig: {origLineCount}l · PT-BR: {previewLines.length}l · Máx: {widestPreviewLine}/{previewWidth}
+                    </span>
+                  </div>
+                  {selectedEntry.target.trim() && qaAllOk ? (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-emerald-500/12 border border-emerald-400/25 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      QA aprovado — tags, glossário e largura OK!
+                    </div>
+                  ) : selectedEntry.target.trim() ? (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/12 border border-amber-400/25 text-[11px] text-amber-200 space-y-0.5">
+                      {qaOverflow && (
+                        <p>• Linha excede o limite de {previewWidth} caracteres.</p>
+                      )}
+                      {!selectedCheck.valid && (
+                        <p>• Tag(s) ausente(s)/extra(s): {selectedCheck.missing.join(', ')}</p>
+                      )}
+                      {qaMissingGlossary.length > 0 && (
+                        <p>• Glossário: {qaMissingGlossary.join(' | ')}</p>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
               </div>
 
               {/* Status buttons */}
