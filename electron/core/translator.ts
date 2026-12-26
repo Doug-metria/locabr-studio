@@ -1,4 +1,4 @@
-import { maskPlaceholders, unmaskPlaceholders } from './placeholders';
+import { maskPlaceholders, unmaskPlaceholders, validatePlaceholders } from './placeholders';
 import type {
   GlossaryTerm,
   TranslateBatchProgress,
@@ -130,9 +130,27 @@ function demoTranslateSingle(text: string, glossary: GlossaryTerm[]): string {
   return unmaskPlaceholders(out, tokens);
 }
 
+// Mask target text using the EXACT same __TAG_N__ keys generated for source,
+// so paired tags (e.g. <text style="italic">...</>) never swap IDs during review.
+function maskWithTokenMap(text: string, sourceTokens: Map<string, string>): string {
+  if (!text || sourceTokens.size === 0) return text;
+  const pairs = Array.from(sourceTokens.entries()).sort((a, b) => b[1].length - a[1].length);
+  let out = text;
+  const remaining = new Map<string, string>(sourceTokens);
+  for (const [key, raw] of pairs) {
+    const idx = out.indexOf(raw);
+    if (idx !== -1) {
+      out = out.slice(0, idx) + key + out.slice(idx + raw.length);
+      remaining.delete(key);
+    }
+  }
+  return out;
+}
+
 async function translateBatchWithGemini(
   batch: TranslationEntry[],
-  req: TranslateBatchRequest
+  req: TranslateBatchRequest,
+  extraRule?: string
 ): Promise<Map<string, string>> {
   const { geminiApiKey, geminiModel } = req.settings;
   if (!geminiApiKey.trim()) {
@@ -143,14 +161,16 @@ async function translateBatchWithGemini(
   const protectedBatch = batch.map((entry) => {
     const p = maskPlaceholders(entry.source);
     const currentTarget = isReview && entry.target.trim()
-      ? maskPlaceholders(entry.target).masked
+      ? maskWithTokenMap(entry.target, p.tokens)
       : undefined;
+    const requiredTags = Array.from(p.tokens.keys());
     return {
       id: entry.id,
       speaker: entry.speaker || undefined,
       context: entry.context || undefined,
       text: p.masked,
       current_ptbr: currentTarget,
+      required_tags: requiredTags.length > 0 ? requiredTags : undefined,
       tokens: p.tokens,
     };
   });
@@ -166,26 +186,32 @@ async function translateBatchWithGemini(
         'Sua tarefa é revisar cada tradução em "current_ptbr" comparando com o original em "text".',
         'CORRIJA: concordância de gênero/número, sujeito omitido, traduções literais robóticas, frases cortadas/truncadas e erros gramaticais.',
         'Se "current_ptbr" já estiver natural e fiel, mantenha igual.',
-        'PRESERVE exatamente qualquer marcador __TAG_0__, __TAG_1__, etc.',
+        'REGRA CRÍTICA DE TAGS (OBRIGATÓRIA):',
+        '- Se o item tiver "required_tags" (ex.: ["__TAG_0__","__TAG_1__"]), sua resposta DEVE conter EXATAMENTE todos esses marcadores, sem apagar, duplicar ou alterar nenhum.',
+        '- Quando um par de tags envolver uma palavra no original (ex.: __TAG_0__You__TAG_1__), mantenha as duas tags abraçando a palavra correspondente em PT-BR (ex.: __TAG_0__Você__TAG_1__).',
+        '- Se "current_ptbr" estiver com alguma tag faltando ou fora do lugar, RECOLOQUE-A na posição correta.',
+        extraRule ? `CORREÇÃO OBRIGATÓRIA NESTA TENTATIVA: ${extraRule}` : '',
         `Glossário (use apenas quando for nome próprio):\n${glossaryBlock}`,
         'Responda SOMENTE com um array JSON válido: [{"id":"...","translation":"..."}].',
-      ].join('\n')
+      ].filter(Boolean).join('\n')
     : [
         `Você é um tradutor profissional especializado em localização de jogos/RPGs para ${req.targetLang} (Português do Brasil).`,
         `Traduza cada item de ${req.sourceLang} para ${req.targetLang} de forma natural, fluida e imersiva.`,
         `Tom/Diretriz: ${req.toneInstruction || 'Natural, imersivo e fiel ao personagem.'}`,
         'REGRAS OBRIGATÓRIAS:',
-        '1. PRESERVE exatamente qualquer marcador __TAG_0__, __TAG_1__, etc. Não altere nem remova.',
-        '2. Nunca trunque ou abrevie frases; traduza o sentido completo.',
-        '3. Mantenha concordância perfeita de gênero e número em PT-BR.',
-        '4. Evite traduções literais robóticas. Exemplos de bom PT-BR gamer:',
+        '1. Se o item tiver "required_tags", PRESERVE exatamente TODOS os marcadores __TAG_0__, __TAG_1__, etc. Não altere, duplique nem remova nenhum.',
+        '2. Quando um par de tags envolver uma palavra (ex.: __TAG_0__You__TAG_1__), mantenha as duas tags abraçando a palavra traduzida (ex.: __TAG_0__Você__TAG_1__).',
+        '3. Nunca trunque ou abrevie frases; traduza o sentido completo.',
+        '4. Mantenha concordância perfeita de gênero e número em PT-BR.',
+        '5. Evite traduções literais robóticas. Exemplos de bom PT-BR gamer:',
         '   - "Where is this?" -> "Que lugar é esse?" ou "Onde eu estou?"',
         '   - "These altars appear to be dedicated to armaments." -> "Esses altares parecem dedicados a armamentos."',
         '   - "What in the...? I can sense a strange presence here." -> "Mas o que...? Sinto uma presença estranha aqui."',
-        '5. Respeite o glossário abaixo com rigor:',
+        extraRule ? `6. CORREÇÃO OBRIGATÓRIA NESTA TENTATIVA: ${extraRule}` : '',
+        'Respeite o glossário abaixo com rigor:',
         glossaryBlock,
-        '6. Responda SOMENTE com um array JSON válido no formato: [{"id":"...","translation":"..."}].',
-      ].join('\n');
+        'Responda SOMENTE com um array JSON válido no formato: [{"id":"...","translation":"..."}].',
+      ].filter(Boolean).join('\n');
 
   const payload = {
     system_instruction: {
@@ -197,11 +223,12 @@ async function translateBatchWithGemini(
         parts: [
           {
             text: JSON.stringify(
-              protectedBatch.map(({ id, speaker, context, text, current_ptbr }) => ({
+              protectedBatch.map(({ id, speaker, context, text, current_ptbr, required_tags }) => ({
                 id,
                 speaker,
                 context,
                 text,
+                ...(required_tags ? { required_tags } : {}),
                 ...(isReview ? { current_ptbr } : {}),
               }))
             ),
@@ -251,7 +278,8 @@ async function translateBatchWithGemini(
 
 async function translateBatchWithOllama(
   batch: TranslationEntry[],
-  req: TranslateBatchRequest
+  req: TranslateBatchRequest,
+  extraRule?: string
 ): Promise<Map<string, string>> {
   const baseUrl = (req.settings.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '');
   const model = req.settings.ollamaModel.trim() || 'llama3.2';
@@ -260,14 +288,16 @@ async function translateBatchWithOllama(
   const protectedBatch = batch.map((entry) => {
     const p = maskPlaceholders(entry.source);
     const currentTarget = isReview && entry.target.trim()
-      ? maskPlaceholders(entry.target).masked
+      ? maskWithTokenMap(entry.target, p.tokens)
       : undefined;
+    const requiredTags = Array.from(p.tokens.keys());
     return {
       id: entry.id,
       speaker: entry.speaker || undefined,
       context: entry.context || undefined,
       text: p.masked,
       current_ptbr: currentTarget,
+      required_tags: requiredTags.length > 0 ? requiredTags : undefined,
       tokens: p.tokens,
     };
   });
@@ -281,17 +311,18 @@ async function translateBatchWithOllama(
     ? [
         `Você é um REVISOR SÊNIOR de localização de RPGs para Português do Brasil (${req.targetLang}).`,
         'Compare "text" (original) com "current_ptbr" (tradução atual) e melhore concordância de gênero/número, naturalidade, sujeito omitido e frases truncadas.',
-        'PRESERVE exatamente todos os marcadores __TAG_0__, __TAG_1__, etc.',
+        'REGRA CRÍTICA DE TAGS: Se houver "required_tags", sua resposta DEVE conter EXATAMENTE todos os marcadores __TAG_N__, sem apagar, duplicar ou deixar par sem fechar (ex.: __TAG_0__Você__TAG_1__).',
+        extraRule ? `CORREÇÃO OBRIGATÓRIA: ${extraRule}` : '',
         'Respeite o glossário abaixo apenas quando usado como nome próprio:',
         glossaryBlock,
         'Responda SOMENTE com JSON válido: {"items":[{"id":"<mesmo id>","translation":"<texto revisado em pt-BR>"}]}.',
-      ].join('\n')
+      ].filter(Boolean).join('\n')
     : [
         `Você é um tradutor profissional de RPGs e jogos para Português do Brasil (${req.targetLang}).`,
         `Traduza o campo "text" de cada item de ${req.sourceLang} para PT-BR natural, com concordância perfeita de gênero e número.`,
         `Tom: ${req.toneInstruction || 'Natural e imersivo para jogos.'}`,
         'REGRAS:',
-        '1. PRESERVE exatamente todos os marcadores __TAG_0__, __TAG_1__, etc.',
+        '1. Se houver "required_tags", PRESERVE exatamente todos os marcadores __TAG_0__, __TAG_1__, etc. (inclusive mantendo pares abraçando a palavra traduzida).',
         '2. Nunca trunque, corte ou omita partes da frase nem o sujeito.',
         '3. Evite traduções literais. Exemplos:',
         '   - "Where is this?" -> "Que lugar é esse?"',
@@ -299,8 +330,9 @@ async function translateBatchWithOllama(
         '   - "What in the...? I can sense a strange presence here." -> "Mas o que...? Sinto uma presença estranha aqui."',
         '4. Respeite o glossário abaixo SOMENTE quando a palavra for usada como nome próprio/personagem/local (se aparecer em minúsculo como substantivo comum, traduza normalmente — ex.: "Rain" personagem permanece "Rain", mas "heavy rain" vira "chuva forte"):',
         glossaryBlock,
-        '5. Responda SOMENTE com um objeto JSON no formato exato: {"items":[{"id":"<mesmo id>","translation":"<texto em pt-BR>"}]}.',
-      ].join('\n');
+        extraRule ? `5. CORREÇÃO OBRIGATÓRIA: ${extraRule}` : '',
+        'Responda SOMENTE com um objeto JSON no formato exato: {"items":[{"id":"<mesmo id>","translation":"<texto em pt-BR>"}]}.',
+      ].filter(Boolean).join('\n');
 
   let response: Response;
   try {
@@ -318,11 +350,12 @@ async function translateBatchWithOllama(
           {
             role: 'user',
             content: JSON.stringify({
-              items: protectedBatch.map(({ id, speaker, context, text, current_ptbr }) => ({
+              items: protectedBatch.map(({ id, speaker, context, text, current_ptbr, required_tags }) => ({
                 id,
                 speaker,
                 context,
                 text,
+                ...(required_tags ? { required_tags } : {}),
                 ...(isReview ? { current_ptbr } : {}),
               })),
             }),
@@ -452,7 +485,8 @@ async function translateBatchWithDeepL(
 
 async function runSingleBatch(
   batch: TranslationEntry[],
-  req: TranslateBatchRequest
+  req: TranslateBatchRequest,
+  extraRule?: string
 ): Promise<Array<{ id: string; target: string }>> {
   const out: Array<{ id: string; target: string }> = [];
   if (req.settings.provider === 'demo') {
@@ -464,10 +498,10 @@ async function runSingleBatch(
   }
   const map =
     req.settings.provider === 'ollama'
-      ? await translateBatchWithOllama(batch, req)
+      ? await translateBatchWithOllama(batch, req, extraRule)
       : req.settings.provider === 'deepl'
       ? await translateBatchWithDeepL(batch, req)
-      : await translateBatchWithGemini(batch, req);
+      : await translateBatchWithGemini(batch, req, extraRule);
   for (const entry of batch) {
     const translated = map.get(entry.id);
     if (translated && translated.trim()) {
@@ -584,6 +618,54 @@ export async function translateEntries(
     }
 
     if (batchOut.length > 0) {
+      // Tag-integrity guard: retry once if AI dropped/broke tags; in review mode, never replace valid tags with broken ones.
+      if (req.settings.provider === 'gemini' || req.settings.provider === 'ollama') {
+        const entryById = new Map(batch.map((e) => [e.id, e]));
+        const verifiedOut: Array<{ id: string; target: string }> = [];
+        for (const item of batchOut) {
+          const entry = entryById.get(item.id);
+          if (!entry) {
+            verifiedOut.push(item);
+            continue;
+          }
+          const check = validatePlaceholders(entry.source, item.target);
+          if (check.valid) {
+            verifiedOut.push(item);
+            continue;
+          }
+          let repaired = item.target;
+          if (!shouldCancel?.()) {
+            try {
+              const p = maskPlaceholders(entry.source);
+              const requiredKeys = Array.from(p.tokens.keys()).join(', ');
+              const retryOne = await runSingleBatch(
+                [{ ...entry, target: item.target }],
+                { ...req, mode: req.mode === 'review' ? 'review' : 'translate' },
+                `A resposta anterior QUEBROU tags (faltando: ${check.missing.join(', ') || 'nenhuma'}; extras: ${check.extra.join(', ') || 'nenhuma'}). Use EXATAMENTE todos os marcadores: ${requiredKeys}.`
+              );
+              const candidate = retryOne[0]?.target;
+              if (candidate && validatePlaceholders(entry.source, candidate).valid) {
+                repaired = candidate;
+              }
+            } catch {
+              // Fall through to protection check below
+            }
+          }
+          if (
+            req.mode === 'review' &&
+            !validatePlaceholders(entry.source, repaired).valid &&
+            entry.target.trim() &&
+            validatePlaceholders(entry.source, entry.target).valid
+          ) {
+            // Keep previous valid translation instead of corrupting its tags during review
+            verifiedOut.push({ id: entry.id, target: entry.target });
+          } else {
+            verifiedOut.push({ id: item.id, target: repaired });
+          }
+        }
+        batchOut = verifiedOut;
+      }
+
       results.push(...batchOut);
       // Emit immediately so UI & autosave persist every single completed batch LIVE!
       onBatchComplete?.(batchOut);

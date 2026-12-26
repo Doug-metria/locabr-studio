@@ -175,6 +175,16 @@ export const EditorView: React.FC<EditorViewProps> = ({
     [pagedEntries]
   );
 
+  const reviewedFilteredIds = useMemo(
+    () =>
+      filteredEntries
+        .filter((e) => e.target.trim().length > 0 && (e.status === 'reviewed' || e.changedByReview))
+        .map((e) => e.id),
+    [filteredEntries]
+  );
+
+  const isReviewedTab = statusFilter === 'reviewed' || statusFilter === 'ai-changed';
+
   const goToRelative = (delta: number) => {
     if (!selectedEntry || filteredEntries.length === 0) return;
     const idx = filteredEntries.findIndex((e) => e.id === selectedEntry.id);
@@ -345,18 +355,41 @@ export const EditorView: React.FC<EditorViewProps> = ({
                   disabled={translatedFilteredIds.length === 0}
                   onClick={() => onTranslateIds(translatedFilteredIds, 'review')}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 disabled:opacity-40 text-xs font-semibold text-cyan-200 transition-colors"
-                  title="Pedir para a IA revisar TODAS as linhas já traduzidas do filtro atual"
+                  title={
+                    isReviewedTab
+                      ? 'Re-revisar com a IA todas as linhas já revisadas desta aba'
+                      : 'Pedir para a IA revisar TODAS as linhas já traduzidas do filtro atual'
+                  }
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300" />
-                  Revisar Tudo com IA ({translatedFilteredIds.length})
+                  {isReviewedTab
+                    ? `Re-revisar Tudo (${translatedFilteredIds.length})`
+                    : `Revisar Tudo com IA (${translatedFilteredIds.length})`}
                 </button>
+                {!isReviewedTab && reviewedFilteredIds.length > 0 && (
+                  <button
+                    disabled={reviewedFilteredIds.length === 0}
+                    onClick={() => onTranslateIds(reviewedFilteredIds, 'review')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-xs font-semibold text-emerald-200 transition-colors"
+                    title="Re-revisar apenas as linhas que já foram revisadas anteriormente"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-emerald-300" />
+                    Re-revisar ({reviewedFilteredIds.length})
+                  </button>
+                )}
                 <button
                   disabled={translatedPageIds.length === 0}
                   onClick={() => onTranslateIds(translatedPageIds, 'review')}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] disabled:opacity-40 text-xs font-semibold text-zinc-200 transition-colors"
-                  title="Revisar apenas as linhas traduzidas desta página (até 100)"
+                  title={
+                    isReviewedTab
+                      ? 'Re-revisar apenas as linhas desta página (até 100)'
+                      : 'Revisar apenas as linhas traduzidas desta página (até 100)'
+                  }
                 >
-                  Revisar Página ({translatedPageIds.length})
+                  {isReviewedTab
+                    ? `Re-revisar Página (${translatedPageIds.length})`
+                    : `Revisar Página (${translatedPageIds.length})`}
                 </button>
                 <button
                   disabled={pendingPageIds.length === 0}
@@ -852,9 +885,16 @@ export const EditorView: React.FC<EditorViewProps> = ({
                         disabled={isTranslating}
                         onClick={() => onTranslateIds([selectedEntry.id], 'review')}
                         className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:text-emerald-200 font-semibold disabled:opacity-40"
-                        title="Pedir para a IA revisar e melhorar a tradução atual"
+                        title={
+                          selectedEntry.status === 'reviewed' || selectedEntry.changedByReview
+                            ? 'Pedir para a IA revisar novamente esta linha já revisada'
+                            : 'Pedir para a IA revisar e melhorar a tradução atual'
+                        }
                       >
-                        <CheckCircle2 className="w-3 h-3" /> Revisar com IA
+                        <CheckCircle2 className="w-3 h-3" />{' '}
+                        {selectedEntry.status === 'reviewed' || selectedEntry.changedByReview
+                          ? 'Re-revisar com IA'
+                          : 'Revisar com IA'}
                       </button>
                     )}
                     <button
