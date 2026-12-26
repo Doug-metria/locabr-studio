@@ -180,6 +180,29 @@ export default function App() {
     }
   };
 
+  const handleExtractRenpyRpa = async () => {
+    if (!window.locabr || !scanResult) return;
+    try {
+      setIsBusy(true);
+      setPakWarnings([]);
+      const res = await window.locabr.extractRenpyRpa(scanResult.gameFolder);
+      if (res.warnings.length > 0) setPakWarnings(res.warnings);
+      if (res.extractedFiles.length > 0) {
+        pushToast(
+          'success',
+          `${res.extractedFiles.length} script(s) .rpy extraído(s)! Escaneando pasta...`
+        );
+        await handleScanFolder(res.extractedDir);
+      } else {
+        pushToast('info', res.warnings[0] || 'Nenhum script .rpy encontrado nos arquivos .rpa.');
+      }
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const handleExtractUnrealPaks = async () => {
     if (!window.locabr || !scanResult) return;
     try {
@@ -576,6 +599,7 @@ export default function App() {
             scanResult={scanResult}
             onScanFolder={handleScanFolder}
             onExtractUnrealPaks={handleExtractUnrealPaks}
+            onExtractRenpyRpa={handleExtractRenpyRpa}
             onTrySampleGame={handleTrySampleGame}
             onToggleFile={handleToggleFile}
             onToggleAll={handleToggleAll}

@@ -41,6 +41,7 @@ export interface PackedArchiveSummary {
   utocCount: number;
   ucasCount: number;
   locresCount: number;
+  rpaCount?: number;
   samplePaths: string[];
 }
 

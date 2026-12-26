@@ -11,7 +11,25 @@ const { validatePlaceholders } = require('../dist-electron/core/placeholders.js'
 const { parseLocres, serializeLocres } = require('../dist-electron/core/locres.js');
 const { parseMsbt, serializeMsbt } = require('../dist-electron/core/msbt.js');
 const { parseTbl, decodeWithTbl, encodeWithTbl } = require('../dist-electron/core/tbl.js');
+const { extractRenpyArchives } = require('../dist-electron/core/renpyRpa.js');
+const { execFileSync } = require('node:child_process');
 const { buildCommunityPatch, mergeCommunityPatch } = require('../dist-electron/core/communityPatch.js');
+
+// -2. Test Ren'Py RPA-3.0 automatic extraction
+const fakeRpaDir = path.resolve('.verify-rpa');
+fs.rmSync(fakeRpaDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(fakeRpaDir, 'game'), { recursive: true });
+const rpaOut = path.join(fakeRpaDir, 'game', 'archive.rpa');
+execFileSync('python', [
+  '-c',
+  `import zlib, pickle; data=b'e "Hello RenPy!"\\n'; key=0x123456; hdr_len=len(b'RPA-3.0 0000000000000000 00123456\\n'); off=hdr_len+len(data); idx=zlib.compress(pickle.dumps({'script.rpy': [(hdr_len^key, len(data)^key, b'')]})); hdr=f'RPA-3.0 {off:016x} {key:08x}\\n'.encode(); open(r'${rpaOut}','wb').write(hdr+data+idx)`,
+]);
+const rpaRes = await extractRenpyArchives(fakeRpaDir);
+if (rpaRes.extractedFiles.length !== 1 || !fs.readFileSync(rpaRes.extractedFiles[0], 'utf8').includes('Hello RenPy!')) {
+  throw new Error(`RPA-3.0 test failed: ${JSON.stringify(rpaRes)}`);
+}
+fs.rmSync(fakeRpaDir, { recursive: true, force: true });
+console.log("Ren'Py RPA-3.0 extraction: OK (1 script.rpy)");
 
 // -1. Test classic ROM-hacking .tbl character table module
 const sampleTbl = parseTbl('48=H\n49=I\n4F=O\n4C=L\n41=A\n20= \nFF=[END]\n');

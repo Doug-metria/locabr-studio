@@ -19,6 +19,7 @@ interface ScannerViewProps {
   scanResult: ScanResult | null;
   onScanFolder: (folderPath?: string) => Promise<void>;
   onExtractUnrealPaks: () => Promise<void>;
+  onExtractRenpyRpa: () => Promise<void>;
   onTrySampleGame: () => Promise<void>;
   onToggleFile: (fileId: string) => void;
   onToggleAll: (selected: boolean) => void;
@@ -55,6 +56,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   scanResult,
   onScanFolder,
   onExtractUnrealPaks,
+  onExtractRenpyRpa,
   onTrySampleGame,
   onToggleFile,
   onToggleAll,
@@ -225,6 +227,35 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                       <Sparkles className="w-4 h-4" />
                     )}
                     Extrair Textos (.pak) Automaticamente
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Ren'Py .rpa Packed Archive Card */}
+            {scanResult.engine === 'renpy' && (scanResult.packedInfo?.rpaCount ?? 0) > 0 && (
+              <div className="rounded-2xl border border-pink-400/30 bg-gradient-to-br from-pink-950/45 via-[#18101c] to-[#0e0a12] p-6 space-y-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-xl bg-pink-500/15 border border-pink-400/25 text-pink-300 flex items-center justify-center shrink-0">
+                    <Archive className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1 flex-1">
+                    <h3 className="text-sm font-bold text-white">
+                      Pacotes Ren'Py detectados ({scanResult.packedInfo?.rpaCount} arquivo(s) .rpa)
+                    </h3>
+                    <p className="text-xs text-zinc-300 leading-relaxed">
+                      Os scripts <code className="text-pink-300">.rpy</code> desta Visual Novel podem estar dentro de arquivos <code className="text-white">.rpa</code>. Clique abaixo para extrair automaticamente sem precisar de ferramentas externas!
+                    </p>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    disabled={isBusy}
+                    onClick={() => onExtractRenpyRpa()}
+                    className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm disabled:opacity-50"
+                  >
+                    {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    Extrair Scripts (.rpa) Automaticamente
                   </button>
                 </div>
               </div>

@@ -104,8 +104,8 @@ function detectEngine(gameFolder: string, packed: PackedArchiveSummary): {
   if (exists('game') && fs.existsSync(path.join(gameFolder, 'renpy'))) {
     return { engine: 'renpy', label: "Ren'Py Visual Novel", confidence: 'alta' };
   }
-  if (exists('game/script.rpy') || exists('script.rpy')) {
-    return { engine: 'renpy', label: "Ren'Py Visual Novel", confidence: 'média' };
+  if (exists('game/script.rpy') || exists('script.rpy') || (packed.rpaCount ?? 0) > 0) {
+    return { engine: 'renpy', label: "Ren'Py Visual Novel", confidence: 'alta' };
   }
   if (exists('project.godot')) {
     return { engine: 'godot', label: 'Godot Engine', confidence: 'alta' };
@@ -255,6 +255,7 @@ export function scanGameFolder(gameFolder: string): ScanResult {
     utocCount: 0,
     ucasCount: 0,
     locresCount: 0,
+    rpaCount: 0,
     samplePaths: [],
   };
 
@@ -292,6 +293,11 @@ export function scanGameFolder(gameFolder: string): ScanResult {
       }
       if (ext === '.ucas') {
         packed.ucasCount++;
+        continue;
+      }
+      if (ext === '.rpa') {
+        packed.rpaCount = (packed.rpaCount ?? 0) + 1;
+        if (packed.samplePaths.length < 4) packed.samplePaths.push(relPath);
         continue;
       }
       if (ext === '.locres') {
@@ -378,7 +384,11 @@ export function scanGameFolder(gameFolder: string): ScanResult {
 
   const gameName = path.basename(gameFolder) || 'Jogo Sem Nome';
   const hasPacked =
-    packed.pakCount > 0 || packed.utocCount > 0 || packed.ucasCount > 0 || packed.locresCount > 0;
+    packed.pakCount > 0 ||
+    packed.utocCount > 0 ||
+    packed.ucasCount > 0 ||
+    packed.locresCount > 0 ||
+    (packed.rpaCount ?? 0) > 0;
 
   return {
     gameFolder,

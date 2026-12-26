@@ -42,6 +42,7 @@ export interface PackedArchiveSummary {
   utocCount: number;
   ucasCount: number;
   locresCount: number;
+  rpaCount?: number;
   samplePaths: string[];
 }
 
@@ -190,6 +191,12 @@ export interface LocaBRBridge {
   openPath: (targetPath: string) => Promise<boolean>;
   scanGameFolder: (gameFolder: string) => Promise<ScanResult>;
   extractUnrealPaks: (gameFolder: string) => Promise<PakExtractionResult>;
+  extractRenpyRpa: (gameFolder: string) => Promise<{
+    extractedFiles: string[];
+    extractedDir: string;
+    rpaCount: number;
+    warnings: string[];
+  }>;
   packUnrealMod: (project: LocaBRProject) => Promise<PackModResult>;
   installUnrealMod: (gameFolder: string, pakPath: string) => Promise<{ installedPath: string; modsDir: string }>;
   uninstallUnrealMod: (gameFolder: string) => Promise<{ removed: boolean; removedPath?: string }>;

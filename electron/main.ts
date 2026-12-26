@@ -6,6 +6,7 @@ import { extractStringsFromFiles } from './core/extractor';
 import { injectTranslations, restoreBackup } from './core/injector';
 import { translateEntries } from './core/translator';
 import { extractUnrealArchives, findUnrealPaksDir, packUnrealModPak } from './core/unrealPak';
+import { extractRenpyArchives } from './core/renpyRpa';
 import {
   buildCommunityPatch,
   loadTranslationMemory,
@@ -117,6 +118,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('unreal:extractPaks', async (_event, gameFolder: string) => {
     return extractUnrealArchives(gameFolder, app.getAppPath());
+  });
+
+  ipcMain.handle('renpy:extractRpa', async (_event, gameFolder: string) => {
+    return extractRenpyArchives(gameFolder);
   });
 
   ipcMain.handle('unreal:packMod', async (_event, project: LocaBRProject) => {
