@@ -16,6 +16,8 @@ import {
   Square,
 } from 'lucide-react';
 import { checkPlaceholders } from '../lib/placeholders';
+import { computeWordDiff } from '../lib/diff';
+import { RotateCcw } from 'lucide-react';
 import type {
   AppSettings,
   EntryStatus,
@@ -35,7 +37,7 @@ interface EditorViewProps {
   progress: TranslateBatchProgress | null;
 }
 
-type StatusFilter = 'all' | 'done' | EntryStatus | 'tag-error';
+type StatusFilter = 'all' | 'done' | 'ai-changed' | EntryStatus | 'tag-error';
 
 export const EditorView: React.FC<EditorViewProps> = ({
   project,
@@ -80,15 +82,17 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const counts = useMemo(() => {
     let pending = 0;
     let done = 0;
+    let aiChanged = 0;
     let reviewed = 0;
     let issues = 0;
     for (const e of project.entries) {
       if (e.target.trim().length > 0) done++;
       else pending++;
+      if (e.changedByReview) aiChanged++;
       if (e.status === 'reviewed') reviewed++;
       if (e.status === 'flagged' || !checkPlaceholders(e.source, e.target).valid) issues++;
     }
-    return { all: project.entries.length, pending, done, reviewed, issues };
+    return { all: project.entries.length, pending, done, aiChanged, reviewed, issues };
   }, [project.entries]);
 
   const filteredEntries = useMemo(() => {
@@ -103,6 +107,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
       }
       if (statusFilter === 'done') {
         if (!entry.target.trim()) return false;
+      } else if (statusFilter === 'ai-changed') {
+        if (!entry.changedByReview) return false;
       } else if (statusFilter === 'tag-error') {
         if (checkPlaceholders(entry.source, entry.target).valid) return false;
       } else if (statusFilter !== 'all') {
@@ -145,6 +151,11 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const pendingPageIds = useMemo(
     () => pagedEntries.filter((e) => !e.target.trim()).map((e) => e.id),
     [pagedEntries]
+  );
+
+  const translatedFilteredIds = useMemo(
+    () => filteredEntries.filter((e) => e.target.trim().length > 0).map((e) => e.id),
+    [filteredEntries]
   );
 
   const translatedPageIds = useMemo(
@@ -266,13 +277,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
             ) : (
               <>
                 <button
-                  disabled={translatedPageIds.length === 0}
-                  onClick={() => onTranslateIds(translatedPageIds, 'review')}
+                  disabled={translatedFilteredIds.length === 0}
+                  onClick={() => onTranslateIds(translatedFilteredIds, 'review')}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 disabled:opacity-40 text-xs font-semibold text-cyan-200 transition-colors"
-                  title="Pedir para a IA revisar e polir as traduções já feitas nesta página"
+                  title="Pedir para a IA revisar TODAS as linhas já traduzidas do filtro atual"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300" />
-                  Revisar Página com IA ({translatedPageIds.length})
+                  Revisar Tudo com IA ({translatedFilteredIds.length})
+                </button>
+                <button
+                  disabled={translatedPageIds.length === 0}
+                  onClick={() => onTranslateIds(translatedPageIds, 'review')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] disabled:opacity-40 text-xs font-semibold text-zinc-200 transition-colors"
+                  title="Revisar apenas as linhas traduzidas desta página (até 100)"
+                >
+                  Revisar Página ({translatedPageIds.length})
                 </button>
                 <button
                   disabled={pendingPageIds.length === 0}
@@ -314,6 +333,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
               { id: 'all', label: 'Todas', count: counts.all },
               { id: 'pending', label: 'Pendentes', count: counts.pending },
               { id: 'done', label: 'Já Traduzidas', count: counts.done },
+              { id: 'ai-changed', label: 'Alteradas (IA)', count: counts.aiChanged },
               { id: 'reviewed', label: 'Revisadas', count: counts.reviewed },
               { id: 'tag-error', label: 'Erro de Tag', count: counts.issues },
             ] as Array<{ id: StatusFilter; label: string; count: number }>
@@ -517,15 +537,43 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
                     <div className="col-span-5 min-w-0">
                       {entry.target.trim() ? (
-                        <p className="text-[12.5px] text-emerald-100 line-clamp-2 leading-relaxed mt-5">
-                          {entry.target}
-                        </p>
+                        entry.changedByReview && entry.previousTarget ? (
+                          <div className="mt-5 space-y-1">
+                            <p className="text-[12px] leading-relaxed line-clamp-2">
+                              {computeWordDiff(entry.previousTarget, entry.target).map((seg, idx) => (
+                                <span
+                                  key={idx}
+                                  className={
+                                    seg.type === 'removed'
+                                      ? 'bg-rose-500/25 text-rose-300 line-through px-0.5 rounded'
+                                      : seg.type === 'added'
+                                      ? 'bg-emerald-500/20 text-emerald-200 font-semibold px-0.5 rounded'
+                                      : 'text-zinc-200'
+                                  }
+                                >
+                                  {seg.value}
+                                </span>
+                              ))}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-[12.5px] text-emerald-100 line-clamp-2 leading-relaxed mt-5">
+                            {entry.target}
+                          </p>
+                        )
                       ) : (
                         <p className="text-xs text-slate-600 italic mt-5">Sem tradução ainda...</p>
                       )}
                     </div>
 
-                    <div className="col-span-2 flex justify-end mt-4">{statusBadge(entry)}</div>
+                    <div className="col-span-2 flex flex-col items-end gap-1.5 mt-4">
+                      {statusBadge(entry)}
+                      {entry.changedByReview && (
+                        <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-400/35">
+                          Alterada
+                        </span>
+                      )}
+                    </div>
                   </button>
                 );
               })
@@ -658,6 +706,45 @@ export const EditorView: React.FC<EditorViewProps> = ({
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {/* AI Review Diff Card (red = removed/old, green = new) */}
+              {selectedEntry.changedByReview && selectedEntry.previousTarget && (
+                <div className="p-3.5 rounded-2xl bg-rose-500/[0.08] border border-rose-400/30 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-rose-300">
+                      Alterações da Revisão por IA
+                    </span>
+                    <button
+                      onClick={() =>
+                        onUpdateEntry(selectedEntry.id, {
+                          target: selectedEntry.previousTarget || selectedEntry.target,
+                          previousTarget: undefined,
+                          changedByReview: false,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-zinc-200 hover:text-white bg-white/[0.08] hover:bg-white/[0.14] px-2 py-0.5 rounded-lg transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Desfazer
+                    </button>
+                  </div>
+                  <p className="text-xs leading-relaxed whitespace-pre-wrap">
+                    {computeWordDiff(selectedEntry.previousTarget, selectedEntry.target).map((seg, idx) => (
+                      <span
+                        key={idx}
+                        className={
+                          seg.type === 'removed'
+                            ? 'bg-rose-500/30 text-rose-200 line-through px-0.5 rounded'
+                            : seg.type === 'added'
+                            ? 'bg-emerald-500/25 text-emerald-200 font-semibold px-0.5 rounded'
+                            : 'text-zinc-200'
+                        }
+                      >
+                        {seg.value}
+                      </span>
+                    ))}
+                  </p>
                 </div>
               )}
 

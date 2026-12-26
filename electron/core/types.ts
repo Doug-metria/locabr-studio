@@ -64,6 +64,8 @@ export interface TranslationEntry {
   context?: string;
   source: string;
   target: string;
+  previousTarget?: string;
+  changedByReview?: boolean;
   status: EntryStatus;
   placeholders: string[];
   notes?: string;

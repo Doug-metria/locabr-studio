@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
+import { useRef } from 'react';
 import { DashboardView } from './components/DashboardView';
 import { ScannerView } from './components/ScannerView';
 import { EditorView } from './components/EditorView';
@@ -49,6 +50,7 @@ export default function App() {
   const [isBusy, setIsBusy] = useState(false);
   const [isTranslating, setIsTranslating] = useState(false);
   const [progress, setProgress] = useState<TranslateBatchProgress | null>(null);
+  const currentModeRef = useRef<'translate' | 'review'>('translate');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [pakWarnings, setPakWarnings] = useState<string[]>([]);
   const [tmCount, setTmCount] = useState(0);
@@ -81,6 +83,7 @@ export default function App() {
     const unsubBatch = window.locabr.onTranslateBatchResult((items) => {
       if (!items || items.length === 0) return;
       const map = new Map(items.map((r) => [r.id, r.target]));
+      const isReview = currentModeRef.current === 'review';
       setProject((prev) => {
         if (!prev) return null;
         const next: LocaBRProject = {
@@ -89,8 +92,11 @@ export default function App() {
           entries: prev.entries.map((e) => {
             const tr = map.get(e.id);
             if (!tr) return e;
+            const changed = isReview && e.target.trim().length > 0 && e.target.trim() !== tr.trim();
             return {
               ...e,
+              previousTarget: changed ? e.target : e.previousTarget,
+              changedByReview: changed ? true : isReview ? e.changedByReview : false,
               target: tr,
               status: checkPlaceholders(e.source, tr).valid ? 'translated' : 'flagged',
               updatedAt: new Date().toISOString(),
@@ -301,6 +307,7 @@ export default function App() {
   const handleTranslateIds = async (entryIds: string[], mode: 'translate' | 'review' = 'translate') => {
     if (!window.locabr || !project || entryIds.length === 0) return;
     try {
+      currentModeRef.current = mode;
       setIsTranslating(true);
       setProgress({
         done: 0,
