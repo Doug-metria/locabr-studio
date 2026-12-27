@@ -106,41 +106,6 @@ export const EditorView: React.FC<EditorViewProps> = ({
     };
   }, [isTranslating, progress, runStartMs, nowMs]);
 
-  const toggleMultiSelect = (id: string, shiftKey: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (shiftKey && lastClickedRef.current) {
-        const idxA = pagedEntries.findIndex((e) => e.id === lastClickedRef.current);
-        const idxB = pagedEntries.findIndex((e) => e.id === id);
-        if (idxA >= 0 && idxB >= 0) {
-          const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
-          for (let i = start; i <= end; i++) next.add(pagedEntries[i].id);
-          lastClickedRef.current = id;
-          return next;
-        }
-      }
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      lastClickedRef.current = id;
-      return next;
-    });
-  };
-
-  const allPageChecked =
-    pagedEntries.length > 0 && pagedEntries.every((e) => selectedIds.has(e.id));
-
-  const toggleSelectPage = () => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (allPageChecked) {
-        for (const e of pagedEntries) next.delete(e.id);
-      } else {
-        for (const e of pagedEntries) next.add(e.id);
-      }
-      return next;
-    });
-  };
-
   const selectedArray = useMemo(() => Array.from(selectedIds), [selectedIds]);
   const selectedTranslatedIds = useMemo(
     () =>
@@ -233,6 +198,41 @@ export const EditorView: React.FC<EditorViewProps> = ({
     const start = safePage * PAGE_SIZE;
     return filteredEntries.slice(start, start + PAGE_SIZE);
   }, [filteredEntries, safePage]);
+
+  const toggleMultiSelect = (id: string, shiftKey: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && lastClickedRef.current) {
+        const idxA = pagedEntries.findIndex((e) => e.id === lastClickedRef.current);
+        const idxB = pagedEntries.findIndex((e) => e.id === id);
+        if (idxA >= 0 && idxB >= 0) {
+          const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+          for (let i = start; i <= end; i++) next.add(pagedEntries[i].id);
+          lastClickedRef.current = id;
+          return next;
+        }
+      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      lastClickedRef.current = id;
+      return next;
+    });
+  };
+
+  const allPageChecked =
+    pagedEntries.length > 0 && pagedEntries.every((e) => selectedIds.has(e.id));
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageChecked) {
+        for (const e of pagedEntries) next.delete(e.id);
+      } else {
+        for (const e of pagedEntries) next.add(e.id);
+      }
+      return next;
+    });
+  };
 
   const selectedIndex = useMemo(
     () => filteredEntries.findIndex((e) => e.id === selectedId),
