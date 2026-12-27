@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Sparkles,
@@ -63,6 +63,99 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const [replaceText, setReplaceText] = useState('');
   const [emptyApproveWarning, setEmptyApproveWarning] = useState(false);
   const [previewWidth, setPreviewWidth] = useState<42 | 54 | 68>(54);
+
+  // Multi-select checkboxes (with Shift+Click range support)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const lastClickedRef = useRef<string | null>(null);
+
+  // Live Elapsed Time & ETA counter during translate / review
+  const [runStartMs, setRunStartMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(Date.now());
+
+  useEffect(() => {
+    if (isTranslating) {
+      setRunStartMs((prev) => prev ?? Date.now());
+      setNowMs(Date.now());
+      const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+      return () => window.clearInterval(timer);
+    }
+    setRunStartMs(null);
+  }, [isTranslating]);
+
+  const formatDuration = (totalSec: number) => {
+    const s = Math.max(0, Math.round(totalSec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+  };
+
+  const etaInfo = useMemo(() => {
+    if (!isTranslating || !progress || !runStartMs) return null;
+    const elapsedSec = Math.max(1, (nowMs - runStartMs) / 1000);
+    const done = progress.done || 0;
+    const total = progress.total || 0;
+    const linesPerMin = done > 0 ? (done / elapsedSec) * 60 : 0;
+    const remaining = Math.max(0, total - done);
+    const etaSec = done >= 3 && linesPerMin > 0 ? (remaining / linesPerMin) * 60 : null;
+    return {
+      elapsed: formatDuration(elapsedSec),
+      eta: etaSec !== null ? `~${formatDuration(etaSec)}` : 'calculando...',
+      speed: done > 0 ? `${linesPerMin < 10 ? linesPerMin.toFixed(1) : Math.round(linesPerMin)} linhas/min` : null,
+    };
+  }, [isTranslating, progress, runStartMs, nowMs]);
+
+  const toggleMultiSelect = (id: string, shiftKey: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && lastClickedRef.current) {
+        const idxA = pagedEntries.findIndex((e) => e.id === lastClickedRef.current);
+        const idxB = pagedEntries.findIndex((e) => e.id === id);
+        if (idxA >= 0 && idxB >= 0) {
+          const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+          for (let i = start; i <= end; i++) next.add(pagedEntries[i].id);
+          lastClickedRef.current = id;
+          return next;
+        }
+      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      lastClickedRef.current = id;
+      return next;
+    });
+  };
+
+  const allPageChecked =
+    pagedEntries.length > 0 && pagedEntries.every((e) => selectedIds.has(e.id));
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageChecked) {
+        for (const e of pagedEntries) next.delete(e.id);
+      } else {
+        for (const e of pagedEntries) next.add(e.id);
+      }
+      return next;
+    });
+  };
+
+  const selectedArray = useMemo(() => Array.from(selectedIds), [selectedIds]);
+  const selectedTranslatedIds = useMemo(
+    () =>
+      project.entries
+        .filter((e) => selectedIds.has(e.id) && e.target.trim().length > 0)
+        .map((e) => e.id),
+    [project.entries, selectedIds]
+  );
+  const selectedUndoableEntries = useMemo(
+    () =>
+      project.entries.filter(
+        (e) => selectedIds.has(e.id) && e.changedByReview && e.previousTarget
+      ),
+    [project.entries, selectedIds]
+  );
 
   const filesList = useMemo(() => {
     return Array.from(new Set(project.entries.map((e) => e.fileRelativePath))).sort();
@@ -572,14 +665,31 @@ export const EditorView: React.FC<EditorViewProps> = ({
           </div>
         )}
 
-        {/* Progress Bar */}
+        {/* Progress Bar with Live Elapsed Time, Speed & ETA */}
         {isTranslating && progress && (
           <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/20 space-y-1.5">
-            <div className="flex justify-between text-xs text-emerald-200 font-medium">
-              <span>{progress.message}</span>
-              <span className="font-mono">
-                {progress.done}/{progress.total}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-200 font-medium">
+              <span className="truncate">{progress.message}</span>
+              <div className="flex items-center gap-3 font-mono text-[11px] shrink-0">
+                {etaInfo && (
+                  <>
+                    <span className="text-zinc-300" title="Tempo decorrido">
+                      ⏱ {etaInfo.elapsed}
+                    </span>
+                    {etaInfo.speed && (
+                      <span className="text-cyan-300" title="Velocidade média">
+                        {etaInfo.speed}
+                      </span>
+                    )}
+                    <span className="text-amber-300" title="Estimativa de tempo restante">
+                      Resta: {etaInfo.eta}
+                    </span>
+                  </>
+                )}
+                <span className="text-white font-bold">
+                  {progress.done}/{progress.total}
+                </span>
+              </div>
             </div>
             <div className="w-full h-1.5 rounded-full bg-black/40 overflow-hidden">
               <div
@@ -591,12 +701,92 @@ export const EditorView: React.FC<EditorViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* Multi-Select Bulk Action Bar */}
+        {selectedIds.size > 0 && !isTranslating && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-rose-500/12 border border-rose-400/35">
+            <span className="text-xs font-bold text-rose-100">
+              {selectedIds.size} linha(s) selecionada(s)
+              <span className="text-[10.5px] font-normal text-rose-200/75 ml-2">
+                (dica: use Shift+Clique para selecionar uma faixa)
+              </span>
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => onTranslateIds(selectedArray, 'translate')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold transition-colors"
+              >
+                <Wand2 className="w-3 h-3" /> Traduzir Sel.
+              </button>
+              <button
+                disabled={selectedTranslatedIds.length === 0}
+                onClick={() => onTranslateIds(selectedTranslatedIds, 'review')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 disabled:opacity-40 text-cyan-100 text-[11px] font-semibold transition-colors"
+              >
+                <CheckCircle2 className="w-3 h-3" /> Revisar Sel. ({selectedTranslatedIds.length})
+              </button>
+              <button
+                disabled={selectedTranslatedIds.length === 0}
+                onClick={() => {
+                  for (const id of selectedTranslatedIds) {
+                    onUpdateEntry(id, { status: 'reviewed' });
+                  }
+                  setSelectedIds(new Set());
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 disabled:opacity-40 text-emerald-100 text-[11px] font-semibold transition-colors"
+              >
+                Aprovar Sel.
+              </button>
+              {selectedUndoableEntries.length > 0 && (
+                <button
+                  onClick={() => {
+                    for (const e of selectedUndoableEntries) {
+                      onUpdateEntry(e.id, {
+                        target: e.previousTarget || e.target,
+                        previousTarget: undefined,
+                        changedByReview: false,
+                      });
+                    }
+                    setSelectedIds(new Set());
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-100 text-[11px] font-semibold transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" /> Desfazer IA ({selectedUndoableEntries.length})
+                </button>
+              )}
+              <button
+                onClick={() => setSelectedIds(new Set())}
+                className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-[11px] font-semibold transition-colors"
+              >
+                Limpar
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Split Pane */}
       <div className="flex-1 flex overflow-hidden">
         {/* Dual Column Segment List (Paginated for 60fps on huge RPGs) */}
         <div className="flex-1 flex flex-col overflow-hidden border-r border-white/[0.06]">
+          {pagedEntries.length > 0 && (
+            <div className="shrink-0 px-5 py-1.5 border-b border-white/[0.05] bg-[#0a0d16]/70 flex items-center justify-between text-[10.5px] text-zinc-400">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none hover:text-white">
+                <input
+                  type="checkbox"
+                  checked={allPageChecked}
+                  onChange={toggleSelectPage}
+                  className="accent-rose-500 w-3.5 h-3.5 rounded cursor-pointer"
+                />
+                <span>
+                  {allPageChecked
+                    ? `Desmarcar página (${pagedEntries.length})`
+                    : `Selecionar página (${pagedEntries.length})`}
+                </span>
+              </label>
+              <span>Shift+Clique seleciona uma faixa</span>
+            </div>
+          )}
           <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05]">
             {pagedEntries.length === 0 ? (
               <div className="p-14 text-center text-sm text-slate-500">
@@ -605,15 +795,22 @@ export const EditorView: React.FC<EditorViewProps> = ({
             ) : (
               pagedEntries.map((entry) => {
                 const isSelected = selectedEntry?.id === entry.id;
+                const isChecked = selectedIds.has(entry.id);
                 return (
                   <button
                     key={entry.id}
-                    onClick={() => {
+                    onClick={(e) => {
+                      if (e.shiftKey) {
+                        e.preventDefault();
+                        toggleMultiSelect(entry.id, true);
+                      }
                       setSelectedId(entry.id);
                       setEmptyApproveWarning(false);
                     }}
                     className={`relative w-full text-left px-5 py-3.5 transition-all grid grid-cols-12 gap-4 items-start ${
-                      isSelected
+                      isChecked
+                        ? 'bg-rose-500/12'
+                        : isSelected
                         ? 'bg-gradient-to-r from-rose-500/14 via-orange-500/[0.04] to-transparent'
                         : 'hover:bg-white/[0.025]'
                     }`}
@@ -621,20 +818,33 @@ export const EditorView: React.FC<EditorViewProps> = ({
                     {isSelected && (
                       <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-gradient-to-b from-rose-400 to-orange-400" />
                     )}
-                    <div className="col-span-5 min-w-0 space-y-1.5">
-                      <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono truncate">
-                        <span className="truncate">{entry.fileRelativePath.split('/').pop()}</span>
-                        <span>•</span>
-                        <span className="text-slate-400 truncate">{entry.keyPath}</span>
-                        {entry.speaker && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-300 font-sans font-semibold border border-purple-400/20">
-                            {entry.speaker}
-                          </span>
-                        )}
+                    <div className="col-span-5 min-w-0 space-y-1.5 flex items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleMultiSelect(entry.id, e.shiftKey);
+                        }}
+                        onChange={() => {}}
+                        className="mt-0.5 accent-rose-500 w-3.5 h-3.5 shrink-0 cursor-pointer"
+                        title="Marcar para ação em lote (Shift+Clique para faixa)"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono truncate">
+                          <span className="truncate">{entry.fileRelativePath.split('/').pop()}</span>
+                          <span>•</span>
+                          <span className="text-slate-400 truncate">{entry.keyPath}</span>
+                          {entry.speaker && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-300 font-sans font-semibold border border-purple-400/20">
+                              {entry.speaker}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12.5px] text-slate-200 line-clamp-2 leading-relaxed">
+                          {entry.source}
+                        </p>
                       </div>
-                      <p className="text-[12.5px] text-slate-200 line-clamp-2 leading-relaxed">
-                        {entry.source}
-                      </p>
                     </div>
 
                     <div className="col-span-5 min-w-0">

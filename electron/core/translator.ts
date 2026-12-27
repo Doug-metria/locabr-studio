@@ -180,16 +180,16 @@ async function translateBatchWithGemini(
       ? req.glossary.map((g) => `- "${g.source}" => "${g.target}" (${g.category})`).join('\n')
       : 'Nenhum termo cadastrado.';
 
+  const batchHasTags = protectedBatch.some((b) => b.required_tags && b.required_tags.length > 0);
   const systemPrompt = isReview
     ? [
         `Você é um REVISOR SÊNIOR de localização de jogos/RPGs para Português do Brasil (${req.targetLang}).`,
         'Sua tarefa é revisar cada tradução em "current_ptbr" comparando com o original em "text".',
         'CORRIJA: concordância de gênero/número, sujeito omitido, traduções literais robóticas, frases cortadas/truncadas e erros gramaticais.',
-        'Se "current_ptbr" já estiver natural e fiel, mantenha igual.',
-        'REGRA CRÍTICA DE TAGS (OBRIGATÓRIA):',
-        '- Se o item tiver "required_tags" (ex.: ["__TAG_0__","__TAG_1__"]), sua resposta DEVE conter EXATAMENTE todos esses marcadores, sem apagar, duplicar ou alterar nenhum.',
-        '- Quando um par de tags envolver uma palavra no original (ex.: __TAG_0__You__TAG_1__), mantenha as duas tags abraçando a palavra correspondente em PT-BR (ex.: __TAG_0__Você__TAG_1__).',
-        '- Se "current_ptbr" estiver com alguma tag faltando ou fora do lugar, RECOLOQUE-A na posição correta.',
+        'Se "current_ptbr" já estiver natural e fiel, mantenha igual. NÃO repita nem adicione uma segunda versão da frase.',
+        batchHasTags
+          ? 'REGRA CRÍTICA DE TAGS: Se o item tiver "required_tags", sua resposta DEVE conter EXATAMENTE todos esses marcadores, sem apagar, duplicar ou alterar nenhum. Quando um par envolver uma palavra, mantenha as duas tags abraçando a palavra correspondente em PT-BR.'
+          : 'NÃO adicione tags, colchetes extras nem marcadores internos na tradução.',
         extraRule ? `CORREÇÃO OBRIGATÓRIA NESTA TENTATIVA: ${extraRule}` : '',
         `Glossário (use apenas quando for nome próprio):\n${glossaryBlock}`,
         'Responda SOMENTE com um array JSON válido: [{"id":"...","translation":"..."}].',
@@ -199,15 +199,16 @@ async function translateBatchWithGemini(
         `Traduza cada item de ${req.sourceLang} para ${req.targetLang} de forma natural, fluida e imersiva.`,
         `Tom/Diretriz: ${req.toneInstruction || 'Natural, imersivo e fiel ao personagem.'}`,
         'REGRAS OBRIGATÓRIAS:',
-        '1. Se o item tiver "required_tags", PRESERVE exatamente TODOS os marcadores __TAG_0__, __TAG_1__, etc. Não altere, duplique nem remova nenhum.',
-        '2. Quando um par de tags envolver uma palavra (ex.: __TAG_0__You__TAG_1__), mantenha as duas tags abraçando a palavra traduzida (ex.: __TAG_0__Você__TAG_1__).',
-        '3. Nunca trunque ou abrevie frases; traduza o sentido completo.',
-        '4. Mantenha concordância perfeita de gênero e número em PT-BR.',
-        '5. Evite traduções literais robóticas. Exemplos de bom PT-BR gamer:',
+        batchHasTags
+          ? '1. Se o item tiver "required_tags", PRESERVE exatamente todos os marcadores sem alterar, duplicar nem remover nenhum (mantendo pares abraçando a palavra traduzida).'
+          : '1. NÃO adicione tags, colchetes extras nem marcadores internos na tradução.',
+        '2. Nunca trunque ou abrevie frases; traduza o sentido completo apenas uma vez.',
+        '3. Mantenha concordância perfeita de gênero e número em PT-BR.',
+        '4. Evite traduções literais robóticas. Exemplos de bom PT-BR gamer:',
         '   - "Where is this?" -> "Que lugar é esse?" ou "Onde eu estou?"',
         '   - "These altars appear to be dedicated to armaments." -> "Esses altares parecem dedicados a armamentos."',
         '   - "What in the...? I can sense a strange presence here." -> "Mas o que...? Sinto uma presença estranha aqui."',
-        extraRule ? `6. CORREÇÃO OBRIGATÓRIA NESTA TENTATIVA: ${extraRule}` : '',
+        extraRule ? `5. CORREÇÃO OBRIGATÓRIA NESTA TENTATIVA: ${extraRule}` : '',
         'Respeite o glossário abaixo com rigor:',
         glossaryBlock,
         'Responda SOMENTE com um array JSON válido no formato: [{"id":"...","translation":"..."}].',
@@ -347,11 +348,15 @@ async function translateBatchWithOllama(
       ? req.glossary.map((g) => `- "${g.source}" => "${g.target}"`).join('\n')
       : 'Nenhum.';
 
+  const batchHasTags = protectedBatch.some((b) => b.required_tags && b.required_tags.length > 0);
   const systemPrompt = isReview
     ? [
         `Você é um REVISOR SÊNIOR de localização de RPGs para Português do Brasil (${req.targetLang}).`,
         'Compare "text" (original) com "current_ptbr" (tradução atual) e melhore concordância de gênero/número, naturalidade, sujeito omitido e frases truncadas.',
-        'REGRA CRÍTICA DE TAGS: Se houver "required_tags", sua resposta DEVE conter EXATAMENTE todos os marcadores __TAG_N__, sem apagar, duplicar ou deixar par sem fechar (ex.: __TAG_0__Você__TAG_1__).',
+        'Retorne SOMENTE a frase final revisada, sem repetir nem adicionar uma segunda versão.',
+        batchHasTags
+          ? 'REGRA DE TAGS: Se o item tiver "required_tags", mantenha exatamente todos os marcadores sem apagar, duplicar ou deixar par sem fechar.'
+          : 'NÃO invente nem adicione marcadores, tags ou colchetes extras na tradução.',
         extraRule ? `CORREÇÃO OBRIGATÓRIA: ${extraRule}` : '',
         'Respeite o glossário abaixo apenas quando usado como nome próprio:',
         glossaryBlock,
@@ -362,8 +367,10 @@ async function translateBatchWithOllama(
         `Traduza o campo "text" de cada item de ${req.sourceLang} para PT-BR natural, com concordância perfeita de gênero e número.`,
         `Tom: ${req.toneInstruction || 'Natural e imersivo para jogos.'}`,
         'REGRAS:',
-        '1. Se houver "required_tags", PRESERVE exatamente todos os marcadores __TAG_0__, __TAG_1__, etc. (inclusive mantendo pares abraçando a palavra traduzida).',
-        '2. Nunca trunque, corte ou omita partes da frase nem o sujeito.',
+        batchHasTags
+          ? '1. Se o item tiver "required_tags", PRESERVE exatamente todos os marcadores (inclusive mantendo pares abraçando a palavra traduzida).'
+          : '1. NÃO invente nem adicione marcadores, tags ou colchetes extras na tradução.',
+        '2. Nunca trunque, corte ou omita partes da frase nem o sujeito, e traduza apenas uma vez.',
         '3. Evite traduções literais. Exemplos:',
         '   - "Where is this?" -> "Que lugar é esse?"',
         '   - "These altars appear to be dedicated to armaments." -> "Esses altares parecem dedicados a armamentos."',
@@ -693,14 +700,15 @@ export async function translateEntries(
           throw err;
         }
 
-        if (e.status === 429 && attempt < 2) {
-          const waitSec = attempt === 0 ? 15 : 30;
+        if ((e.status === 429 || e.status === 503) && attempt < 2) {
+          const waitSec = e.status === 503 ? (attempt === 0 ? 12 : 25) : (attempt === 0 ? 15 : 30);
+          const label = e.status === 503 ? 'Servidor sobrecarregado (503)' : 'Limite por minuto (429)';
           onProgress?.({
             done: results.length,
             total: targets.length,
             batchIndex: b + 1,
             totalBatches,
-            message: `Limite por minuto (429) — aguardando ${waitSec}s para continuar lote ${b + 1}/${totalBatches}... (${results.length} salva(s))`,
+            message: `${label} — aguardando ${waitSec}s para continuar lote ${b + 1}/${totalBatches}... (${results.length} salva(s))`,
           });
           await new Promise((r) => setTimeout(r, waitSec * 1000));
           continue;
@@ -755,12 +763,29 @@ export async function translateEntries(
             verifiedOut.push(item);
             continue;
           }
-          const check = validatePlaceholders(entry.source, item.target);
-          if (check.valid) {
-            verifiedOut.push(item);
+
+          // Block/strip hallucinated internal __TAG_N__ leaks (e.g. Ollama qwen2.5:7b inventing __TAG_0__...__TAG_1__)
+          const hasLeakedInternalTag = /__TAG_\d+__/i.test(item.target);
+          const looksDuplicatedInReview =
+            req.mode === 'review' &&
+            entry.target.trim().length > 15 &&
+            item.target.length > entry.target.length * 1.65 + 30;
+
+          if (req.mode === 'review' && (hasLeakedInternalTag || looksDuplicatedInReview)) {
+            verifiedOut.push({ id: entry.id, target: entry.target });
             continue;
           }
-          let repaired = item.target;
+
+          const cleanedTarget = hasLeakedInternalTag
+            ? item.target.replace(/__TAG_\d+__/gi, '').replace(/\s{2,}/g, ' ').trim()
+            : item.target;
+
+          const check = validatePlaceholders(entry.source, cleanedTarget);
+          if (check.valid) {
+            verifiedOut.push({ id: item.id, target: cleanedTarget });
+            continue;
+          }
+          let repaired = cleanedTarget;
           if (!shouldCancel?.()) {
             try {
               const p = maskPlaceholders(entry.source);
