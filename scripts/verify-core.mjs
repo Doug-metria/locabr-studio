@@ -353,5 +353,19 @@ if (
 }
 console.log('Scanner junk filter (BepInEx/XML docs/browscap): OK');
 
+// 8. Verify Unity detection + Steamworks.NET.txt & configs.app.ini ignore
+const unityDir = path.resolve('.verify-unity-scan');
+fs.rmSync(unityDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(unityDir, 'MilkGame_Data', 'Plugins'), { recursive: true });
+fs.writeFileSync(path.join(unityDir, 'MilkGame_Data', 'Plugins', 'Steamworks.NET.txt'), 'Steamworks.NET Version: 20.2.0', 'utf8');
+fs.writeFileSync(path.join(unityDir, 'configs.app.ini'), '[app::general]\nbranch_name=public\n', 'utf8');
+fs.writeFileSync(path.join(unityDir, 'MilkGame_Data', 'resources.assets'), Buffer.alloc(64));
+const unityScan = scanGameFolder(unityDir);
+fs.rmSync(unityDir, { recursive: true, force: true });
+if (unityScan.engine !== 'unity' || unityScan.files.length !== 0) {
+  throw new Error(`Unity scan check failed! engine=${unityScan.engine} files=${JSON.stringify(unityScan.files.map((f) => f.relativePath))}`);
+}
+console.log('Unity detection + Steamworks/configs.app.ini ignore: OK');
+
 console.log('Patch export result:', result);
 console.log('ALL CORE CHECKS PASSED!');

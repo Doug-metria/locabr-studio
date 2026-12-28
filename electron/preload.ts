@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('locabr', {
   scanGameFolder: (gameFolder: string) => ipcRenderer.invoke('scanner:scan', gameFolder),
   extractUnrealPaks: (gameFolder: string) => ipcRenderer.invoke('unreal:extractPaks', gameFolder),
   extractRenpyRpa: (gameFolder: string) => ipcRenderer.invoke('renpy:extractRpa', gameFolder),
+  extractUnityTexts: (gameFolder: string) => ipcRenderer.invoke('unity:extractTexts', gameFolder),
   packUnrealMod: (project: LocaBRProject) => ipcRenderer.invoke('unreal:packMod', project),
   installUnrealMod: (gameFolder: string, pakPath: string) =>
     ipcRenderer.invoke('unreal:installMod', gameFolder, pakPath),

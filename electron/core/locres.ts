@@ -13,6 +13,8 @@ export interface LocresEntry {
   key: string;
   hash: number;
   value: string;
+  namespaceHash?: number;
+  keyHash?: number;
 }
 
 export interface LocresDocument {
@@ -184,16 +186,12 @@ export function parseLocres(buffer: Buffer): LocresDocument {
 
   const namespaceCount = reader.readUInt32();
   for (let n = 0; n < namespaceCount; n++) {
-    if (version >= 2) {
-      reader.readUInt32(); // namespace hash
-    }
+    const namespaceHash = version >= 2 ? reader.readUInt32() : undefined;
     const namespace = reader.readFString();
     const keyCount = reader.readUInt32();
 
     for (let k = 0; k < keyCount; k++) {
-      if (version >= 2) {
-        reader.readUInt32(); // key hash
-      }
+      const keyHash = version >= 2 ? reader.readUInt32() : undefined;
       const key = reader.readFString();
       const sourceHash = reader.readUInt32();
 
@@ -207,7 +205,7 @@ export function parseLocres(buffer: Buffer): LocresDocument {
         }
       }
 
-      entries.push({ namespace, key, hash: sourceHash, value });
+      entries.push({ namespace, key, hash: sourceHash, value, namespaceHash, keyHash });
     }
   }
 
@@ -256,13 +254,23 @@ export function serializeLocres(doc: LocresDocument): Buffer {
     return index;
   };
 
-  // Pre-build body (namespaces + keys + string indices)
+  // Pre-build body (preserving exact version v2/v3 with totalEntries + namespace/key hashes)
+  const outVersion = doc.version >= 2 ? doc.version : 1;
   const body = new BinaryWriter();
+  if (outVersion >= 2) {
+    body.writeUInt32(doc.entries.length); // totalEntries
+  }
   body.writeUInt32(byNamespace.size);
   for (const [ns, list] of byNamespace.entries()) {
+    if (outVersion >= 2) {
+      body.writeUInt32(list[0]?.namespaceHash ?? 0);
+    }
     body.writeFString(ns);
     body.writeUInt32(list.length);
     for (const item of list) {
+      if (outVersion >= 2) {
+        body.writeUInt32(item.keyHash ?? 0);
+      }
       body.writeFString(item.key);
       body.writeUInt32(item.hash);
       body.writeInt32(getStringIndex(item.value));
@@ -270,13 +278,13 @@ export function serializeLocres(doc: LocresDocument): Buffer {
   }
   const bodyBuf = body.toBuffer();
 
-  // Header: 16 bytes magic + 1 byte version (1 = Compact) + 8 bytes string table offset
+  // Header: 16 bytes magic + 1 byte version + 8 bytes string table offset
   const headerSize = 16 + 1 + 8;
   const stringTableOffset = BigInt(headerSize + bodyBuf.length);
 
   const out = new BinaryWriter();
   out.writeBytes(LOCRES_MAGIC);
-  out.writeUInt8(1); // Compact v1 (widely compatible across UE4/UE5)
+  out.writeUInt8(outVersion);
   out.writeBigUInt64(stringTableOffset);
   out.writeBytes(bodyBuf);
 

@@ -63,6 +63,10 @@ const IGNORED_INI_FILES = new Set([
   'epic_emu.ini',
   'codex.ini',
   'goldberg.ini',
+  'configs.app.ini',
+  'configs.user.ini',
+  'configs.main.ini',
+  'configs.overlay.ini',
   'flt.ini',
   'rune.ini',
   'tenoke.ini',
@@ -141,6 +145,26 @@ function detectEngine(gameFolder: string, packed: PackedArchiveSummary): {
   }
   if (exists('project.godot')) {
     return { engine: 'godot', label: 'Godot Engine', confidence: 'alta' };
+  }
+  // Unity detection (*_Data folder or .assets/.bundle files)
+  let hasUnityDataDir = false;
+  try {
+    hasUnityDataDir = fs
+      .readdirSync(gameFolder, { withFileTypes: true })
+      .some((e) => e.isDirectory() && e.name.toLowerCase().endsWith('_data'));
+  } catch {
+    hasUnityDataDir = false;
+  }
+  if (
+    hasUnityDataDir ||
+    (packed.unityAssetsCount ?? 0) > 0 ||
+    (packed.unityBundlesCount ?? 0) > 0
+  ) {
+    return {
+      engine: 'unity',
+      label: 'Unity Engine',
+      confidence: hasUnityDataDir ? 'alta' : 'média',
+    };
   }
 
   return {
@@ -299,6 +323,22 @@ function shouldSkipXmlFile(fullPath: string, relPath: string): boolean {
   return false;
 }
 
+function shouldSkipTxtFile(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/').toLowerCase();
+  const base = path.basename(normalized);
+  if (
+    /(steamworks|license|licença|thirdparty|readme|changelog|credits|version|notice|copyright|eula)/.test(
+      base
+    )
+  ) {
+    return true;
+  }
+  if (normalized.includes('/plugins/') || normalized.includes('_data/plugins/')) {
+    return true;
+  }
+  return false;
+}
+
 function shouldSkipIniFile(relPath: string): boolean {
   const normalized = relPath.replace(/\\/g, '/').toLowerCase();
   const base = path.basename(normalized);
@@ -328,6 +368,8 @@ export function scanGameFolder(gameFolder: string): ScanResult {
     ucasCount: 0,
     locresCount: 0,
     rpaCount: 0,
+    unityAssetsCount: 0,
+    unityBundlesCount: 0,
     samplePaths: [],
   };
 
@@ -372,6 +414,16 @@ export function scanGameFolder(gameFolder: string): ScanResult {
         if (packed.samplePaths.length < 4) packed.samplePaths.push(relPath);
         continue;
       }
+      if (ext === '.assets') {
+        packed.unityAssetsCount = (packed.unityAssetsCount ?? 0) + 1;
+        if (packed.samplePaths.length < 4) packed.samplePaths.push(relPath);
+        continue;
+      }
+      if (ext === '.bundle') {
+        packed.unityBundlesCount = (packed.unityBundlesCount ?? 0) + 1;
+        if (packed.samplePaths.length < 4) packed.samplePaths.push(relPath);
+        continue;
+      }
       if (ext === '.locres') {
         packed.locresCount++;
       }
@@ -381,6 +433,7 @@ export function scanGameFolder(gameFolder: string): ScanResult {
       if (ext === '.json' && shouldSkipJsonFile(relPath)) continue;
       if (ext === '.ini' && shouldSkipIniFile(relPath)) continue;
       if (ext === '.xml' && shouldSkipXmlFile(fullPath, relPath)) continue;
+      if (ext === '.txt' && shouldSkipTxtFile(relPath)) continue;
 
       const stats = fs.statSync(fullPath);
       if (stats.size > MAX_FILE_SIZE_BYTES) {

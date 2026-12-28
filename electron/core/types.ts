@@ -1,5 +1,6 @@
 export type SupportedEngine =
   | 'unreal'
+  | 'unity'
   | 'rpgmaker-mz'
   | 'rpgmaker-mv'
   | 'renpy'
@@ -45,6 +46,8 @@ export interface PackedArchiveSummary {
   ucasCount: number;
   locresCount: number;
   rpaCount?: number;
+  unityAssetsCount?: number;
+  unityBundlesCount?: number;
   samplePaths: string[];
 }
 

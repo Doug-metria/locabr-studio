@@ -240,6 +240,32 @@ export default function App() {
     }
   };
 
+  const handleExtractUnityTexts = async () => {
+    if (!window.locabr || !scanResult) return;
+    try {
+      setIsBusy(true);
+      setPakWarnings([]);
+      const res = await window.locabr.extractUnityTexts(scanResult.gameFolder);
+      if (res.warnings.length > 0) setPakWarnings(res.warnings);
+      if (res.extractedFiles.length > 0) {
+        pushToast(
+          'success',
+          `${res.stringsFound > 0 ? `${res.stringsFound} frase(s) extraída(s)` : `${res.extractedFiles.length} arquivo(s) encontrado(s)`}! Escaneando...`
+        );
+        await handleScanFolder(res.extractedDir);
+      } else {
+        pushToast(
+          'info',
+          res.warnings[0] || 'Nenhum texto legível encontrado nos .assets soltos.'
+        );
+      }
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const handleExtractUnrealPaks = async () => {
     if (!window.locabr || !scanResult) return;
     try {
@@ -637,6 +663,7 @@ export default function App() {
             onScanFolder={handleScanFolder}
             onExtractUnrealPaks={handleExtractUnrealPaks}
             onExtractRenpyRpa={handleExtractRenpyRpa}
+            onExtractUnityTexts={handleExtractUnityTexts}
             onOpenTblRom={handleOpenTblRom}
             onTrySampleGame={handleTrySampleGame}
             onToggleFile={handleToggleFile}

@@ -7,6 +7,7 @@ import { injectTranslations, restoreBackup } from './core/injector';
 import { translateEntries } from './core/translator';
 import { extractUnrealArchives, findUnrealPaksDir, packUnrealModPak } from './core/unrealPak';
 import { extractRenpyArchives } from './core/renpyRpa';
+import { extractUnityTexts } from './core/unityAssets';
 import { decodeWithTbl, parseTbl } from './core/tbl';
 import crypto from 'node:crypto';
 import {
@@ -163,6 +164,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('renpy:extractRpa', async (_event, gameFolder: string) => {
     return extractRenpyArchives(gameFolder);
+  });
+
+  ipcMain.handle('unity:extractTexts', async (_event, gameFolder: string) => {
+    return extractUnityTexts(gameFolder);
   });
 
   ipcMain.handle('unreal:packMod', async (_event, project: LocaBRProject) => {

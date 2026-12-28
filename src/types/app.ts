@@ -1,5 +1,6 @@
 export type SupportedEngine =
   | 'unreal'
+  | 'unity'
   | 'rpgmaker-mz'
   | 'rpgmaker-mv'
   | 'renpy'
@@ -46,6 +47,8 @@ export interface PackedArchiveSummary {
   ucasCount: number;
   locresCount: number;
   rpaCount?: number;
+  unityAssetsCount?: number;
+  unityBundlesCount?: number;
   samplePaths: string[];
 }
 
@@ -203,6 +206,15 @@ export interface LocaBRBridge {
     extractedFiles: string[];
     extractedDir: string;
     rpaCount: number;
+    warnings: string[];
+  }>;
+  extractUnityTexts: (gameFolder: string) => Promise<{
+    extractedFiles: string[];
+    extractedDir: string;
+    assetsScanned: number;
+    bundlesFound: number;
+    compressedBundles: number;
+    stringsFound: number;
     warnings: string[];
   }>;
   packUnrealMod: (project: LocaBRProject) => Promise<PackModResult>;

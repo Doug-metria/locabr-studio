@@ -20,6 +20,7 @@ interface ScannerViewProps {
   onScanFolder: (folderPath?: string) => Promise<void>;
   onExtractUnrealPaks: () => Promise<void>;
   onExtractRenpyRpa: () => Promise<void>;
+  onExtractUnityTexts: () => Promise<void>;
   onOpenTblRom: (romPath: string, tblPath: string) => Promise<void>;
   onTrySampleGame: () => Promise<void>;
   onToggleFile: (fileId: string) => void;
@@ -61,6 +62,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   onScanFolder,
   onExtractUnrealPaks,
   onExtractRenpyRpa,
+  onExtractUnityTexts,
   onOpenTblRom,
   onTrySampleGame,
   onToggleFile,
@@ -263,6 +265,59 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   >
                     {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                     Extrair Scripts (.rpa) Automaticamente
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Unity Engine (.assets / .bundle / StreamingAssets) Card */}
+            {scanResult.engine === 'unity' && (
+              <div className="rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-emerald-950/45 via-[#0c1a17] to-[#0a1012] p-6 space-y-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center justify-center shrink-0">
+                    <Archive className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1 flex-1">
+                    <h3 className="text-sm font-bold text-white">
+                      Jogo Unity detectado (*_Data)
+                    </h3>
+                    <p className="text-xs text-zinc-300 leading-relaxed">
+                      Arquivos técnicos como <code className="text-amber-300">Steamworks.NET.txt</code> e <code className="text-amber-300">configs.app.ini</code> foram ignorados automaticamente. Clique abaixo para varrer <code className="text-emerald-300">StreamingAssets/</code> e <code className="text-emerald-300">.assets</code> não compactados em busca dos textos reais do jogo!
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-black/25 border border-white/[0.06] px-4 py-3">
+                    <p className="text-[10px] uppercase text-slate-400 font-semibold">Arquivos .assets</p>
+                    <p className="text-xl font-bold text-emerald-300 mt-0.5">
+                      {scanResult.packedInfo?.unityAssetsCount ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-black/25 border border-white/[0.06] px-4 py-3">
+                    <p className="text-[10px] uppercase text-slate-400 font-semibold">Pacotes .bundle</p>
+                    <p className="text-xl font-bold text-cyan-300 mt-0.5">
+                      {scanResult.packedInfo?.unityBundlesCount ?? 0}
+                    </p>
+                  </div>
+                </div>
+                {pakWarnings.length > 0 && (
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 p-3.5 space-y-1">
+                    {pakWarnings.map((pw, idx) => (
+                      <p key={idx} className="text-xs text-amber-200 flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                        {pw}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    disabled={isBusy}
+                    onClick={() => onExtractUnityTexts()}
+                    className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm disabled:opacity-50"
+                  >
+                    {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    Extrair Textos Unity (.assets / .bundle)
                   </button>
                 </div>
               </div>
